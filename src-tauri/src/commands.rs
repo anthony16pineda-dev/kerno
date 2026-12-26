@@ -1,9 +1,10 @@
 use crate::core::{apps, power, ram, safety, shell, storage};
 use crate::models::{
-    AddAppInput, AppEntry, AppProfile, DiskAnalysisResult, DuplicateDeleteResult,
+    AddAppInput, AppEntry, AppProfile, AppearanceConfig, DiskAnalysisResult, DuplicateDeleteResult,
     DuplicateScanResult, LaunchResult, PowerProfileConfig, PowerState, RamOverview, RamPurgeResult,
     RunningWindow, SafetyStatus, ServiceActionResult, ServiceItem, ShellStatus, SnapshotEntry,
     StartupItem, StorageCleanResult, StorageScanResult, SystemControlsState, SystemMetrics,
+    WallpaperInfo,
 };
 use crate::state::AppState;
 use tauri::{AppHandle, State};
@@ -65,6 +66,11 @@ pub fn set_ui_unload_enabled(state: State<'_, AppState>, enabled: bool) -> Resul
     }
     state.save_config()?;
     Ok(enabled)
+}
+
+#[tauri::command]
+pub fn set_explorer_mode(state: State<'_, AppState>, mode: String) -> Result<ShellStatus, String> {
+    shell::set_explorer_mode(&state, &mode)
 }
 
 #[tauri::command]
@@ -312,3 +318,34 @@ pub fn create_snapshot(
 pub fn restore_snapshot(state: State<'_, AppState>, snapshot_id: String) -> Result<String, String> {
     safety::restore_snapshot(&state, &snapshot_id)
 }
+
+// --- Appearance & Wallpaper ---
+
+#[tauri::command]
+pub fn get_appearance(state: State<'_, AppState>) -> AppearanceConfig {
+    shell::get_appearance(&state)
+}
+
+#[tauri::command]
+pub fn update_appearance(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    appearance: AppearanceConfig,
+) -> Result<AppearanceConfig, String> {
+    shell::update_appearance(&app, &state, appearance)
+}
+
+#[tauri::command]
+pub async fn get_windows_wallpaper() -> Result<WallpaperInfo, String> {
+    tokio::task::spawn_blocking(shell::get_windows_wallpaper)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn load_custom_wallpaper(path: String) -> Result<WallpaperInfo, String> {
+    tokio::task::spawn_blocking(move || shell::load_custom_wallpaper(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+

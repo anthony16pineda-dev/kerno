@@ -3,6 +3,7 @@ import type {
   AddAppInput,
   AppEntry,
   AppProfile,
+  AppearanceConfig,
   DiskAnalysisResult,
   DuplicateDeleteResult,
   DuplicateScanResult,
@@ -22,6 +23,7 @@ import type {
   StorageScanResult,
   SystemControlsState,
   SystemMetrics,
+  WallpaperInfo,
 } from '../types/kerno';
 import { mockEngine } from './mockEngine';
 
@@ -84,6 +86,9 @@ export const kernoApi = {
 
   setUiUnloadEnabled: (enabled: boolean) =>
     call<boolean>('set_ui_unload_enabled', { enabled }, () => mockEngine.setUiUnloadEnabled(enabled)),
+
+  setExplorerMode: (mode: 'oem_compatible' | 'kill_explorer') =>
+    call<ShellStatus>('set_explorer_mode', { mode }, () => mockEngine.setExplorerMode(mode)),
 
   listRunningWindows: () =>
     call<RunningWindow[]>('list_running_windows', undefined, () => mockEngine.listRunningWindows()),
@@ -219,4 +224,23 @@ export const kernoApi = {
 
   restoreSnapshot: (snapshotId: string) =>
     call<string>('restore_snapshot', { snapshotId }, () => mockEngine.restoreSnapshot(snapshotId)),
+
+  // Appearance & Wallpaper
+  getAppearance: () =>
+    call<AppearanceConfig>('get_appearance', undefined, () => mockEngine.getAppearance()),
+
+  updateAppearance: (appearance: AppearanceConfig) =>
+    call<AppearanceConfig>('update_appearance', { appearance }, () =>
+      mockEngine.updateAppearance(appearance),
+    ),
+
+  getWindowsWallpaper: () =>
+    call<WallpaperInfo>('get_windows_wallpaper', undefined, () =>
+      mockEngine.getWindowsWallpaper(),
+    ),
+
+  loadCustomWallpaper: (path: string) =>
+    call<WallpaperInfo>('load_custom_wallpaper', { path }, () =>
+      mockEngine.loadCustomWallpaper(path),
+    ),
 };

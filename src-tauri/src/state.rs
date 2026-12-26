@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-/// Global emergency atomic flag used by panic hooks to guarantee explorer.exe recovery
+/// Global emergency atomic flags used by panic/exit hooks to guarantee Windows taskbar/explorer recovery
 pub static EXPLORER_SUSPENDED_GLOBAL: AtomicBool = AtomicBool::new(false);
+pub static EXPLORER_HIDDEN_GLOBAL: AtomicBool = AtomicBool::new(false);
 
 pub struct AppState {
     pub config: Mutex<KernoConfig>,

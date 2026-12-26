@@ -29,25 +29,29 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="fluent-popover w-full max-w-md rounded-2xl p-5 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-4">
+      <div className="os-popover animate-os-pop w-full max-w-md rounded-2xl p-5 space-y-4">
         <div className="flex items-start gap-3">
-          <div className="rounded-lg bg-white/[0.06] p-2">
-            <ShieldAlert className={`h-5 w-5 ${danger ? 'text-[#f06a78]' : 'text-[#60cdff]'}`} />
+          <div className="rounded-xl bg-[var(--os-control-bg)] p-2">
+            <ShieldAlert
+              className={`h-5 w-5 ${danger ? 'text-[var(--os-danger)]' : 'text-[var(--os-accent)]'}`}
+            />
           </div>
           <div className="space-y-1">
-            <h3 className="text-[15px] font-semibold text-[#f3f4f6]">{title}</h3>
-            <p className="text-[12.5px] leading-relaxed text-[#a1a7b3]">{description}</p>
+            <h3 className="text-[15px] font-semibold leading-snug">{title}</h3>
+            <p className="text-[12.5px] leading-relaxed text-[var(--os-text-secondary)]">
+              {description}
+            </p>
           </div>
         </div>
 
         {extraCheckboxLabel && onExtraCheckboxChange && (
-          <label className="flex items-center gap-2.5 rounded-lg bg-white/[0.04] px-3 py-2.5 text-[12px] text-[#e5e7eb] cursor-pointer">
+          <label className="flex items-center gap-2.5 rounded-xl bg-[var(--os-control-bg)] px-3 py-2.5 text-[12px] cursor-pointer">
             <input
               type="checkbox"
               checked={Boolean(extraCheckboxChecked)}
               onChange={(e) => onExtraCheckboxChange(e.target.checked)}
-              className="h-4 w-4 accent-[#60cdff] rounded"
+              className="h-4 w-4 accent-[var(--os-accent)] rounded"
             />
             <span>{extraCheckboxLabel}</span>
           </label>
@@ -57,17 +61,17 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="fluent-btn-secondary rounded-lg px-3.5 py-2 text-[12.5px] font-medium"
+            className="os-btn-secondary rounded-xl px-3.5 py-2 text-[12.5px] font-medium"
           >
             Cancelar
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`rounded-lg px-4 py-2 text-[12.5px] font-semibold transition-colors ${
+            className={`rounded-xl px-4 py-2 text-[12.5px] font-semibold transition-colors ${
               danger
-                ? 'bg-[#d94452] text-white hover:bg-[#e35361]'
-                : 'fluent-btn-primary'
+                ? 'bg-[var(--os-danger)] text-white hover:opacity-90'
+                : 'os-btn-primary'
             }`}
           >
             {confirmLabel}

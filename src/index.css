@@ -1,23 +1,91 @@
 @import "tailwindcss";
 
 @layer base {
-  :root {
-    --kerno-canvas: #141518;
-    --kerno-mica: #1b1d21;
-    --kerno-surface: #22252b;
-    --kerno-surface-hover: #292d34;
-    --kerno-surface-elevated: #2c3038;
-    --kerno-border: rgba(255, 255, 255, 0.075);
-    --kerno-border-strong: rgba(255, 255, 255, 0.13);
-    --kerno-text: #f3f4f6;
-    --kerno-text-secondary: #a1a7b3;
-    --kerno-text-muted: #717784;
-    --kerno-accent: #60cdff;
-    --kerno-accent-solid: #0078d4;
-    --kerno-accent-solid-hover: #1a88dc;
-    --kerno-success: #4cc38a;
-    --kerno-warning: #f0b443;
-    --kerno-danger: #f06a78;
+  :root,
+  [data-theme="dark"] {
+    --os-text: #f5f5f7;
+    --os-text-secondary: rgba(245, 245, 247, 0.72);
+    --os-text-muted: rgba(245, 245, 247, 0.48);
+
+    --os-accent: #0a84ff;
+    --os-accent-hover: #2d97ff;
+    --os-accent-soft: rgba(10, 132, 255, 0.22);
+    --os-success: #30d158;
+    --os-warning: #ff9f0a;
+    --os-danger: #ff453a;
+
+    --os-menubar-bg: rgba(18, 20, 26, 0.46);
+    --os-menubar-border: rgba(255, 255, 255, 0.11);
+
+    --os-dock-bg: rgba(26, 29, 36, 0.48);
+    --os-dock-border: rgba(255, 255, 255, 0.18);
+    --os-dock-specular: rgba(255, 255, 255, 0.22);
+
+    --os-popover-bg: rgba(28, 31, 38, 0.72);
+    --os-popover-border: rgba(255, 255, 255, 0.16);
+
+    --os-window-bg: rgba(28, 30, 36, 0.80);
+    --os-window-sidebar: rgba(22, 24, 30, 0.56);
+    --os-window-border: rgba(255, 255, 255, 0.16);
+
+    --os-group-bg: rgba(255, 255, 255, 0.055);
+    --os-group-hover: rgba(255, 255, 255, 0.09);
+    --os-divider: rgba(255, 255, 255, 0.085);
+
+    --os-control-bg: rgba(255, 255, 255, 0.09);
+    --os-control-hover: rgba(255, 255, 255, 0.14);
+    --os-input-bg: rgba(0, 0, 0, 0.28);
+    --os-input-border: rgba(255, 255, 255, 0.14);
+
+    --os-slider-track: rgba(255, 255, 255, 0.16);
+    --os-slider-fill: rgba(255, 255, 255, 0.92);
+
+    --os-launchpad-scrim: rgba(10, 12, 18, 0.52);
+    --os-shadow-heavy: 0 28px 72px rgba(0, 0, 0, 0.58), 0 4px 16px rgba(0, 0, 0, 0.34);
+    --os-shadow-soft: 0 14px 36px rgba(0, 0, 0, 0.42);
+  }
+
+  [data-theme="light"] {
+    --os-text: #14161a;
+    --os-text-secondary: rgba(20, 22, 26, 0.68);
+    --os-text-muted: rgba(20, 22, 26, 0.48);
+
+    --os-accent: #007aff;
+    --os-accent-hover: #0066d6;
+    --os-accent-soft: rgba(0, 122, 255, 0.14);
+    --os-success: #24b34b;
+    --os-warning: #d97706;
+    --os-danger: #e53935;
+
+    --os-menubar-bg: rgba(245, 248, 252, 0.58);
+    --os-menubar-border: rgba(255, 255, 255, 0.58);
+
+    --os-dock-bg: rgba(248, 250, 254, 0.52);
+    --os-dock-border: rgba(255, 255, 255, 0.72);
+    --os-dock-specular: rgba(255, 255, 255, 0.85);
+
+    --os-popover-bg: rgba(246, 248, 252, 0.78);
+    --os-popover-border: rgba(255, 255, 255, 0.72);
+
+    --os-window-bg: rgba(246, 248, 252, 0.84);
+    --os-window-sidebar: rgba(235, 240, 247, 0.62);
+    --os-window-border: rgba(255, 255, 255, 0.78);
+
+    --os-group-bg: rgba(255, 255, 255, 0.62);
+    --os-group-hover: rgba(255, 255, 255, 0.84);
+    --os-divider: rgba(20, 24, 34, 0.085);
+
+    --os-control-bg: rgba(20, 24, 34, 0.065);
+    --os-control-hover: rgba(20, 24, 34, 0.11);
+    --os-input-bg: rgba(255, 255, 255, 0.72);
+    --os-input-border: rgba(20, 24, 34, 0.13);
+
+    --os-slider-track: rgba(20, 24, 34, 0.12);
+    --os-slider-fill: rgba(255, 255, 255, 0.96);
+
+    --os-launchpad-scrim: rgba(236, 242, 249, 0.44);
+    --os-shadow-heavy: 0 28px 70px rgba(15, 23, 42, 0.22), 0 4px 16px rgba(15, 23, 42, 0.10);
+    --os-shadow-soft: 0 14px 36px rgba(15, 23, 42, 0.16);
   }
 
   * {
@@ -31,113 +99,172 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    font-family: "Segoe UI Variable", "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: var(--kerno-canvas);
-    color: var(--kerno-text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI Variable", "Segoe UI", "Inter", sans-serif;
+    color: var(--os-text);
     -webkit-font-smoothing: antialiased;
+    overflow: hidden;
   }
 }
 
-/* Authentic Windows 11 Mica ambient depth without grid clutter */
-.mica-canvas {
-  background:
-    radial-gradient(ellipse 85% 55% at 12% -8%, rgba(96, 205, 255, 0.07), transparent 62%),
-    radial-gradient(ellipse 60% 50% at 92% 105%, rgba(56, 132, 204, 0.05), transparent 60%),
-    linear-gradient(180deg, #17191d 0%, #131417 100%);
+/* Authentic macOS + Windows 11 Liquid Glass / Acrylic Surfaces */
+.os-menubar {
+  background: var(--os-menubar-bg);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border-bottom: 1px solid var(--os-menubar-border);
+  color: var(--os-text);
 }
 
-.mica-sidebar {
-  background: rgba(25, 27, 31, 0.88);
-  backdrop-filter: blur(24px) saturate(135%);
-  border-right: 1px solid var(--kerno-border);
-}
-
-.mica-topbar {
-  background: rgba(22, 24, 28, 0.84);
-  backdrop-filter: blur(24px) saturate(140%);
-  border-bottom: 1px solid var(--kerno-border);
-}
-
-.fluent-card {
-  background: linear-gradient(180deg, rgba(38, 41, 48, 0.72) 0%, rgba(31, 34, 40, 0.78) 100%);
-  border: 1px solid var(--kerno-border);
+.os-dock {
+  background: var(--os-dock-bg);
+  backdrop-filter: blur(32px) saturate(210%);
+  -webkit-backdrop-filter: blur(32px) saturate(210%);
+  border: 1px solid var(--os-dock-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    0 6px 20px rgba(0, 0, 0, 0.22);
+    inset 0 1px 0 var(--os-dock-specular),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.08),
+    var(--os-shadow-heavy);
 }
 
-.fluent-card-interactive {
-  background: linear-gradient(180deg, rgba(38, 41, 48, 0.72) 0%, rgba(31, 34, 40, 0.78) 100%);
-  border: 1px solid var(--kerno-border);
+.os-popover {
+  background: var(--os-popover-bg);
+  backdrop-filter: blur(36px) saturate(200%);
+  -webkit-backdrop-filter: blur(36px) saturate(200%);
+  border: 1px solid var(--os-popover-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.045),
-    0 4px 14px rgba(0, 0, 0, 0.18);
-  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+    inset 0 1px 0 var(--os-dock-specular),
+    var(--os-shadow-heavy);
+  color: var(--os-text);
 }
 
-.fluent-card-interactive:hover {
-  background: linear-gradient(180deg, rgba(46, 50, 58, 0.85) 0%, rgba(37, 40, 48, 0.88) 100%);
-  border-color: var(--kerno-border-strong);
+.os-window {
+  background: var(--os-window-bg);
+  backdrop-filter: blur(40px) saturate(195%);
+  -webkit-backdrop-filter: blur(40px) saturate(195%);
+  border: 1px solid var(--os-window-border);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.07),
-    0 8px 24px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 var(--os-dock-specular),
+    var(--os-shadow-heavy);
+  color: var(--os-text);
 }
 
-.fluent-popover {
-  background: rgba(31, 34, 40, 0.96);
-  backdrop-filter: blur(28px) saturate(150%);
-  border: 1px solid var(--kerno-border-strong);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 18px 42px rgba(0, 0, 0, 0.52);
+.os-window-sidebar {
+  background: var(--os-window-sidebar);
+  border-right: 1px solid var(--os-divider);
 }
 
-.fluent-btn-primary {
-  background: linear-gradient(180deg, #1686db 0%, #0074cc 100%);
+.os-group {
+  background: var(--os-group-bg);
+  border: 1px solid var(--os-divider);
+  border-radius: 14px;
+}
+
+.os-tile {
+  background: var(--os-group-bg);
+  border: 1px solid var(--os-divider);
+  transition: background-color 140ms ease, transform 140ms ease, border-color 140ms ease;
+}
+
+.os-tile:hover {
+  background: var(--os-group-hover);
+}
+
+.os-btn-primary {
+  background: var(--os-accent);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.28);
-  transition: background 120ms ease, transform 100ms ease, opacity 120ms ease;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 2px 10px rgba(0, 122, 255, 0.28);
+  transition: background-color 120ms ease, transform 100ms ease, opacity 120ms ease;
 }
 
-.fluent-btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #2594e8 0%, #0a7fd8 100%);
+.os-btn-primary:hover:not(:disabled) {
+  background: var(--os-accent-hover);
 }
 
-.fluent-btn-primary:active:not(:disabled) {
-  transform: scale(0.985);
+.os-btn-primary:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
-.fluent-btn-secondary {
-  background: rgba(255, 255, 255, 0.055);
-  color: #f3f4f6;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  transition: background 120ms ease, border-color 120ms ease, transform 100ms ease;
+.os-btn-secondary {
+  background: var(--os-control-bg);
+  color: var(--os-text);
+  border: 1px solid var(--os-divider);
+  transition: background-color 120ms ease, transform 100ms ease, opacity 120ms ease;
 }
 
-.fluent-btn-secondary:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.095);
-  border-color: rgba(255, 255, 255, 0.15);
+.os-btn-secondary:hover:not(:disabled) {
+  background: var(--os-control-hover);
 }
 
-.fluent-btn-secondary:active:not(:disabled) {
-  transform: scale(0.985);
+.os-btn-secondary:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
-.fluent-input {
-  background: rgba(16, 18, 22, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-bottom-color: rgba(255, 255, 255, 0.22);
-  color: #f3f4f6;
-  transition: border-color 140ms ease, background-color 140ms ease;
+.os-input {
+  background: var(--os-input-bg);
+  border: 1px solid var(--os-input-border);
+  color: var(--os-text);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.fluent-input:focus {
+.os-input:focus {
   outline: none;
-  background: rgba(18, 20, 25, 0.92);
-  border-color: rgba(96, 205, 255, 0.45);
-  border-bottom-color: #60cdff;
+  border-color: var(--os-accent);
+  box-shadow: 0 0 0 3px var(--os-accent-soft);
+}
+
+/* Native macOS/Win11 Option Select dark-safe styling */
+select.os-input option {
+  background-color: #1f2229;
+  color: #f5f5f7;
+}
+
+[data-theme="light"] select.os-input option {
+  background-color: #ffffff;
+  color: #14161a;
+}
+
+/* Smooth Launchpad & Window Entrance */
+@keyframes osFadeScale {
+  from {
+    opacity: 0;
+    transform: scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-os-pop {
+  animation: osFadeScale 180ms cubic-bezier(0.2, 0.85, 0.3, 1) forwards;
+}
+
+/* macOS System Settings clean range slider */
+input[type="range"].os-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--os-slider-track);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].os-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.32);
+  transition: transform 120ms ease;
+}
+
+input[type="range"].os-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
 }
 
 .tabular-nums {
@@ -148,48 +275,15 @@
   font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
 }
 
-/* Custom Windows 11 Fluent Slider */
-input[type="range"].fluent-slider {
-  -webkit-appearance: none;
-  appearance: none;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.14);
-  outline: none;
-  cursor: pointer;
-}
-
-input[type="range"].fluent-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 999px;
-  background: #60cdff;
-  border: 3px solid #2b2f38;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  transition: transform 120ms ease;
-}
-
-input[type="range"].fluent-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.14);
-}
-
-/* Subtle Fluent Scrollbars */
+/* Ultra-subtle OS Scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
-
 ::-webkit-scrollbar-track {
   background: transparent;
 }
-
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--os-control-hover);
   border-radius: 999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
 }

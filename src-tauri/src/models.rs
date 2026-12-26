@@ -60,6 +60,7 @@ pub struct RunningWindow {
 pub struct ShellStatus {
     pub launcher_mode_active: bool,
     pub explorer_running: bool,
+    pub explorer_mode: String, // "oem_compatible" | "kill_explorer"
     pub ui_unload_enabled: bool,
     pub is_elevated: bool,
     pub startup_shell_enabled: bool,
@@ -67,6 +68,14 @@ pub struct ShellStatus {
     pub running_app_name: Option<String>,
     pub running_app_pid: Option<u32>,
     pub platform: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareOsdEvent {
+    pub kind: String, // "volume" | "brightness"
+    pub value: u8,
+    pub muted: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -128,6 +137,8 @@ pub struct AppEntry {
     pub favorite: bool,
     pub last_launched: Option<String>,
     pub launch_count: u32,
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
     pub profile: AppProfile,
 }
 
@@ -385,10 +396,49 @@ pub struct SafetyStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AppearanceConfig {
+    pub theme: String,          // "dark" | "light"
+    pub wallpaper_mode: String, // "windows" | "preset" | "custom"
+    pub wallpaper_preset: String,
+    pub custom_wallpaper_path: Option<String>,
+    pub wallpaper_blur: u8,
+    pub show_desktop_widgets: bool,
+    pub dock_magnification: bool,
+}
+
+impl Default for AppearanceConfig {
+    fn default() -> Self {
+        Self {
+            theme: "dark".into(),
+            wallpaper_mode: "windows".into(),
+            wallpaper_preset: "bloom-dark".into(),
+            custom_wallpaper_path: None,
+            wallpaper_blur: 0,
+            show_desktop_widgets: false,
+            dock_magnification: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallpaperInfo {
+    pub data_url: Option<String>,
+    pub source_path: Option<String>,
+}
+
+fn default_explorer_mode() -> String {
+    "oem_compatible".into()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct KernoConfig {
     pub auto_switch_power: bool,
     pub unload_ui_in_launcher_mode: bool,
     pub startup_shell_enabled: bool,
+    #[serde(default = "default_explorer_mode")]
+    pub explorer_mode: String,
     pub quick_clean_categories: Vec<String>,
     pub ac_profile: PowerProfileConfig,
     pub battery_profile: PowerProfileConfig,
@@ -396,6 +446,8 @@ pub struct KernoConfig {
     pub custom_apps: Vec<AppEntry>,
     pub app_overrides: std::collections::HashMap<String, AppProfileOverrideStored>,
     pub last_restore_point: Option<String>,
+    #[serde(default)]
+    pub appearance: AppearanceConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -413,6 +465,7 @@ impl Default for KernoConfig {
             auto_switch_power: true,
             unload_ui_in_launcher_mode: true,
             startup_shell_enabled: false,
+            explorer_mode: default_explorer_mode(),
             quick_clean_categories: vec![
                 "user_temp".into(),
                 "windows_temp".into(),
@@ -444,6 +497,7 @@ impl Default for KernoConfig {
             custom_apps: Vec::new(),
             app_overrides: std::collections::HashMap::new(),
             last_restore_point: None,
+            appearance: AppearanceConfig::default(),
         }
     }
 }

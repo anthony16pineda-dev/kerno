@@ -15,6 +15,7 @@ pub fn run() {
     let args: Vec<String> = std::env::args().collect();
     if args.iter().any(|a| a == "--restore-explorer") {
         let _ = core::shell::start_explorer();
+        core::shell::show_explorer_shell();
         return;
     }
 
@@ -67,6 +68,9 @@ pub fn run() {
             let _ = app.global_shortcut().register(wake_shortcut);
             let _ = app.global_shortcut().register(emergency_shortcut);
 
+            // Start native laptop Fn hardware key listener (active only when explorer.exe is terminated)
+            core::fnkeys::spawn_hardware_key_listener(handle.clone());
+
             // Build minimal safety Tray Icon
             let open_item = MenuItem::with_id(app, "open_kerno", "Abrir Kerno (Ctrl+Shift+Space)", true, None::<&str>)?;
             let purge_item = MenuItem::with_id(app, "purge_ram", "Liberar RAM ahora", true, None::<&str>)?;
@@ -92,6 +96,8 @@ pub fn run() {
                         core::shell::emergency_restore_explorer(app);
                     }
                     "quit_kerno" => {
+                        core::shell::show_explorer_shell();
+                        crate::state::EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
                         if let Some(st) = app.try_state::<AppState>() {
                             if st.is_explorer_suspended() {
                                 let _ = core::shell::start_explorer();
@@ -146,6 +152,7 @@ pub fn run() {
             commands::enter_launcher_mode,
             commands::exit_launcher_mode,
             commands::set_ui_unload_enabled,
+            commands::set_explorer_mode,
             commands::list_running_windows,
             commands::focus_window,
             commands::close_window,
@@ -180,6 +187,10 @@ pub fn run() {
             commands::list_snapshots,
             commands::create_snapshot,
             commands::restore_snapshot,
+            commands::get_appearance,
+            commands::update_appearance,
+            commands::get_windows_wallpaper,
+            commands::load_custom_wallpaper,
         ])
         .build(tauri::generate_context!())
         .expect("Error construyendo la aplicación Tauri Kerno");
@@ -190,13 +201,23 @@ pub fn run() {
                 // Keep lightweight ~5 MB Rust watchdog alive when WebView2 is unloaded in Launcher Mode
                 if st.ui_unloaded.load(Ordering::SeqCst) {
                     api.prevent_exit();
-                } else if st.is_explorer_suspended() {
-                    let _ = core::shell::start_explorer();
-                    st.set_explorer_suspended(false);
+                } else {
+                    if crate::state::EXPLORER_HIDDEN_GLOBAL.load(Ordering::SeqCst) {
+                        core::shell::show_explorer_shell();
+                        crate::state::EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
+                    }
+                    if st.is_explorer_suspended() {
+                        let _ = core::shell::start_explorer();
+                        st.set_explorer_suspended(false);
+                    }
                 }
             }
         }
         RunEvent::Exit => {
+            if crate::state::EXPLORER_HIDDEN_GLOBAL.load(Ordering::SeqCst) {
+                core::shell::show_explorer_shell();
+                crate::state::EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
+            }
             if let Some(st) = app_handle.try_state::<AppState>() {
                 if st.is_explorer_suspended() {
                     let _ = core::shell::start_explorer();

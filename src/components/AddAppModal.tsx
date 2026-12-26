@@ -76,7 +76,7 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
         }
       }
     } catch {
-      // Ignore canceled dialog
+      // Canceled
     }
   };
 
@@ -103,26 +103,26 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 backdrop-blur-sm p-4">
       <form
         onSubmit={handleSubmit}
-        className="fluent-popover w-full max-w-lg rounded-2xl p-5 space-y-4"
+        className="os-popover animate-os-pop w-full max-w-lg rounded-2xl p-5 space-y-4"
       >
-        <div className="flex items-center justify-between border-b border-white/[0.07] pb-3">
+        <div className="flex items-center justify-between border-b border-[var(--os-divider)] pb-3">
           <div>
-            <h3 className="text-[15px] font-semibold text-[#f3f4f6]">
-              {editingApp ? `Perfil de optimización · ${editingApp.name}` : 'Agregar aplicación o juego'}
+            <h3 className="text-[15px] font-semibold">
+              {editingApp ? `Perfil · ${editingApp.name}` : 'Agregar aplicación o juego'}
             </h3>
-            <p className="text-[12px] text-[#a1a7b3]">
+            <p className="text-[12px] text-[var(--os-text-secondary)]">
               {editingApp
-                ? 'Personaliza cómo Kerno optimiza RAM, energía y WebView2 al abrir esta app.'
-                : 'Añade un ejecutable (.exe / .lnk) con su perfil propio de rendimiento.'}
+                ? 'Configura RAM, energía y descarga de WebView2 al iniciar esta app.'
+                : 'Agrega un ejecutable (.exe / .lnk) al Launchpad y Dock.'}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#a1a7b3] hover:bg-white/[0.08] hover:text-white"
+            className="rounded-lg p-1.5 text-[var(--os-text-secondary)] hover:bg-[var(--os-control-bg)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -131,21 +131,19 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
         {!editingApp && (
           <div className="space-y-3">
             <div>
-              <label className="block text-[12px] font-medium text-[#d1d5db] mb-1">Nombre</label>
+              <label className="block text-[12px] font-medium mb-1">Nombre</label>
               <input
                 type="text"
                 required
                 placeholder="Ej. DaVinci Resolve o Cyberpunk 2077"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="fluent-input w-full rounded-lg px-3 py-2 text-[13px]"
+                className="os-input w-full rounded-xl px-3 py-2 text-[13px]"
               />
             </div>
 
             <div>
-              <label className="block text-[12px] font-medium text-[#d1d5db] mb-1">
-                Ruta del ejecutable (.exe o .lnk)
-              </label>
+              <label className="block text-[12px] font-medium mb-1">Ejecutable (.exe o .lnk)</label>
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -153,12 +151,12 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
                   placeholder="C:\Program Files\...\app.exe"
                   value={executable}
                   onChange={(e) => setExecutable(e.target.value)}
-                  className="fluent-input flex-1 rounded-lg px-3 py-2 text-[12.5px] font-mono-code"
+                  className="os-input flex-1 rounded-xl px-3 py-2 text-[12.5px] font-mono-code"
                 />
                 <button
                   type="button"
                   onClick={handleBrowse}
-                  className="fluent-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[12px] font-medium"
+                  className="os-btn-secondary inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium"
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
                   <span>Buscar</span>
@@ -168,11 +166,11 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-[12px] font-medium text-[#d1d5db] mb-1">Categoría</label>
+                <label className="block text-[12px] font-medium mb-1">Categoría</label>
                 <select
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
-                  className="fluent-input w-full rounded-lg px-3 py-2 text-[12.5px]"
+                  className="os-input w-full rounded-xl px-3 py-2 text-[12.5px]"
                 >
                   <option value="Juegos">Juegos</option>
                   <option value="Desarrollo">Desarrollo</option>
@@ -182,75 +180,73 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
                 </select>
               </div>
               <div>
-                <label className="block text-[12px] font-medium text-[#d1d5db] mb-1">
-                  Argumentos (opcional)
-                </label>
+                <label className="block text-[12px] font-medium mb-1">Argumentos</label>
                 <input
                   type="text"
-                  placeholder="-dx12 -fullscreen"
+                  placeholder="-dx12"
                   value={args}
                   onChange={(e) => setArgs(e.target.value)}
-                  className="fluent-input w-full rounded-lg px-3 py-2 text-[12.5px] font-mono-code"
+                  className="os-input w-full rounded-xl px-3 py-2 text-[12.5px] font-mono-code"
                 />
               </div>
             </div>
           </div>
         )}
 
-        {/* Per-App Optimization Profile Controls */}
-        <div className="space-y-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06] p-3.5">
-          <div className="text-[12px] font-semibold text-[#f3f4f6]">Perfil automático al lanzar</div>
-
-          <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+        <div className="os-group divide-y divide-[var(--os-divider)]">
+          <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer">
             <div>
-              <div className="text-[12.5px] text-[#e5e7eb]">Limpiar RAM antes de abrir</div>
-              <div className="text-[11px] text-[#717784]">Recorta Working Sets y purga Standby List al instante.</div>
+              <div className="text-[12.5px] font-medium">Limpiar RAM antes de abrir</div>
+              <div className="text-[11px] text-[var(--os-text-secondary)]">
+                Recorta Working Sets y purga Standby List.
+              </div>
             </div>
             <input
               type="checkbox"
               checked={profile.cleanRamBeforeLaunch}
               onChange={(e) => setProfile({ ...profile, cleanRamBeforeLaunch: e.target.checked })}
-              className="h-4 w-4 accent-[#60cdff]"
+              className="h-4 w-4 accent-[var(--os-accent)]"
             />
           </label>
 
-          <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+          <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer">
             <div>
-              <div className="text-[12.5px] text-[#e5e7eb]">Descargar interfaz WebView2 mientras corre</div>
-              <div className="text-[11px] text-[#717784]">Deja solo el vigilante en Rust (~5 MB RAM) en Modo Launcher.</div>
+              <div className="text-[12.5px] font-medium">Descargar WebView2 (~5 MB RAM)</div>
+              <div className="text-[11px] text-[var(--os-text-secondary)]">
+                Deja solo el vigilante en Rust en Modo Launcher.
+              </div>
             </div>
             <input
               type="checkbox"
               checked={profile.unloadUiWhileRunning}
               onChange={(e) => setProfile({ ...profile, unloadUiWhileRunning: e.target.checked })}
-              className="h-4 w-4 accent-[#60cdff]"
+              className="h-4 w-4 accent-[var(--os-accent)]"
             />
           </label>
 
-          <label className="flex items-center justify-between gap-3 py-1 cursor-pointer">
+          <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer">
             <div>
-              <div className="text-[12.5px] text-[#e5e7eb]">Pausar servicios opcionales temporalmente</div>
-              <div className="text-[11px] text-[#717784]">Pausa SysMain, Spooler y WSearch y los restaura al cerrar la app.</div>
+              <div className="text-[12.5px] font-medium">Pausar servicios opcionales</div>
+              <div className="text-[11px] text-[var(--os-text-secondary)]">
+                Pausa SysMain, Spooler y WSearch y los restaura al salir.
+              </div>
             </div>
             <input
               type="checkbox"
               checked={profile.pauseOptionalServices}
               onChange={(e) => setProfile({ ...profile, pauseOptionalServices: e.target.checked })}
-              className="h-4 w-4 accent-[#60cdff]"
+              className="h-4 w-4 accent-[var(--os-accent)]"
             />
           </label>
 
-          <div className="flex items-center justify-between gap-3 pt-1">
-            <div>
-              <div className="text-[12.5px] text-[#e5e7eb]">Sobrescritura de energía</div>
-              <div className="text-[11px] text-[#717784]">Se revierte automáticamente al cerrar la aplicación.</div>
-            </div>
+          <div className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+            <div className="text-[12.5px] font-medium">Perfil de energía</div>
             <select
               value={profile.powerOverride}
               onChange={(e) =>
                 setProfile({ ...profile, powerOverride: e.target.value as AppPowerOverride })
               }
-              className="fluent-input rounded-lg px-2.5 py-1.5 text-[12px]"
+              className="os-input rounded-lg px-2.5 py-1 text-[12px]"
             >
               <option value="auto">Automático (AC/Batería)</option>
               <option value="turbo">Forzar Turbo (100%)</option>
@@ -259,13 +255,13 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
             </select>
           </div>
 
-          <label className="flex items-center justify-between gap-3 pt-1.5 border-t border-white/[0.06] cursor-pointer">
-            <span className="text-[12.5px] text-[#e5e7eb]">Fijar en Favoritos</span>
+          <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer">
+            <span className="text-[12.5px] font-medium">Fijar en el Dock</span>
             <input
               type="checkbox"
               checked={favorite}
               onChange={(e) => setFavorite(e.target.checked)}
-              className="h-4 w-4 accent-[#60cdff]"
+              className="h-4 w-4 accent-[var(--os-accent)]"
             />
           </label>
         </div>
@@ -278,7 +274,7 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
                 await onDeleteManual(editingApp.id);
                 onClose();
               }}
-              className="rounded-lg px-3 py-2 text-[12px] font-medium text-[#f06a78] hover:bg-[#f06a78]/12"
+              className="rounded-xl px-3 py-2 text-[12px] font-medium text-[var(--os-danger)] hover:bg-[var(--os-danger)]/15"
             >
               Eliminar app
             </button>
@@ -290,16 +286,16 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="fluent-btn-secondary rounded-lg px-3.5 py-2 text-[12.5px] font-medium"
+              className="os-btn-secondary rounded-xl px-3.5 py-2 text-[12.5px] font-medium"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="fluent-btn-primary rounded-lg px-4 py-2 text-[12.5px] font-semibold disabled:opacity-50"
+              className="os-btn-primary rounded-xl px-4 py-2 text-[12.5px] font-semibold disabled:opacity-50"
             >
-              {saving ? 'Guardando...' : editingApp ? 'Guardar perfil' : 'Agregar al Launcher'}
+              {saving ? 'Guardando...' : editingApp ? 'Guardar' : 'Agregar'}
             </button>
           </div>
         </div>

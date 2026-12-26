@@ -46,6 +46,7 @@ export interface RunningWindow {
 export interface ShellStatus {
   launcherModeActive: boolean;
   explorerRunning: boolean;
+  explorerMode: 'oem_compatible' | 'kill_explorer' | string;
   uiUnloadEnabled: boolean;
   isElevated: boolean;
   startupShellEnabled: boolean;
@@ -53,6 +54,12 @@ export interface ShellStatus {
   runningAppName: string | null;
   runningAppPid: number | null;
   platform: string;
+}
+
+export interface HardwareOsdEvent {
+  kind: 'volume' | 'brightness';
+  value: number;
+  muted: boolean;
 }
 
 export type AppSource = 'startMenu' | 'steam' | 'epic' | 'xbox' | 'gog' | 'manual';
@@ -77,6 +84,7 @@ export interface AppEntry {
   favorite: boolean;
   lastLaunched: string | null;
   launchCount: number;
+  iconDataUrl?: string | null;
   profile: AppProfile;
 }
 
@@ -285,6 +293,23 @@ export interface SafetyStatus {
   wakeHotkey: string;
   emergencyHotkey: string;
 }
+
+export interface AppearanceConfig {
+  theme: 'dark' | 'light';
+  wallpaperMode: 'windows' | 'preset' | 'custom';
+  wallpaperPreset: 'bloom-dark' | 'bloom-light' | 'waves-dark' | 'waves-light';
+  customWallpaperPath: string | null;
+  wallpaperBlur: number;
+  showDesktopWidgets: boolean;
+  dockMagnification: boolean;
+}
+
+export interface WallpaperInfo {
+  dataUrl: string | null;
+  sourcePath: string | null;
+}
+
+export type SettingsSection = 'ram' | 'storage' | 'power' | 'appearance' | 'security';
 
 export type ActiveTab = 'launcher' | 'ram' | 'storage' | 'power' | 'settings';
 

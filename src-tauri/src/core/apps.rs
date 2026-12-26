@@ -154,6 +154,7 @@ fn scan_start_menu() -> Vec<AppEntry> {
                 favorite: false,
                 last_launched: None,
                 launch_count: 0,
+                icon_data_url: None,
                 profile: AppProfile::default(),
             });
         }
@@ -173,6 +174,43 @@ fn parse_vdf_value(line: &str, key: &str) -> Option<String> {
     parts.next()?;
     let val = parts.next()?;
     Some(val.replace("\\\\", "\\"))
+}
+
+fn find_steam_icon_data_url(appid: &str) -> Option<String> {
+    let cache_dir = PathBuf::from(r"C:\Program Files (x86)\Steam\appcache\librarycache");
+    if !cache_dir.exists() {
+        return None;
+    }
+    let direct_candidates = [
+        cache_dir.join(format!("{appid}_icon.jpg")),
+        cache_dir.join(format!("{appid}_icon.png")),
+    ];
+    for c in direct_candidates {
+        if let Some(url) = crate::core::shell::encode_image_as_data_url(&c, 2 * 1024 * 1024) {
+            return Some(url);
+        }
+    }
+    // Newer Steam stores per-app icon files inside librarycache/<appid>/
+    let sub = cache_dir.join(appid);
+    if let Ok(entries) = fs::read_dir(sub) {
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if (name.ends_with(".jpg") || name.ends_with(".png"))
+                && !name.contains("hero")
+                && !name.contains("library_600x900")
+            {
+                if let Some(url) = crate::core::shell::encode_image_as_data_url(&p, 2 * 1024 * 1024) {
+                    return Some(url);
+                }
+            }
+        }
+    }
+    None
 }
 
 fn scan_steam_games() -> Vec<AppEntry> {
@@ -232,6 +270,7 @@ fn scan_steam_games() -> Vec<AppEntry> {
                 {
                     continue;
                 }
+                let icon_data_url = find_steam_icon_data_url(&id);
                 results.push(AppEntry {
                     id: format!("steam_{id}"),
                     name: game_name,
@@ -243,6 +282,7 @@ fn scan_steam_games() -> Vec<AppEntry> {
                     favorite: false,
                     last_launched: None,
                     launch_count: 0,
+                    icon_data_url,
                     profile: AppProfile {
                         clean_ram_before_launch: true,
                         power_override: AppPowerOverride::Turbo,
@@ -304,6 +344,7 @@ fn scan_epic_games() -> Vec<AppEntry> {
             favorite: false,
             last_launched: None,
             launch_count: 0,
+            icon_data_url: None,
             profile: AppProfile {
                 clean_ram_before_launch: true,
                 power_override: AppPowerOverride::Turbo,
@@ -362,6 +403,7 @@ Get-ChildItem 'HKLM:\SOFTWARE\WOW6432Node\GOG.com\Games' -ErrorAction SilentlyCo
                         favorite: false,
                         last_launched: None,
                         launch_count: 0,
+                        icon_data_url: None,
                         profile: AppProfile {
                             clean_ram_before_launch: true,
                             power_override: AppPowerOverride::Turbo,
@@ -425,6 +467,7 @@ Get-StartApps | Where-Object { $_.AppID -like '*!*' -and $_.Name -notmatch '^(Mi
                         favorite: false,
                         last_launched: None,
                         launch_count: 0,
+                        icon_data_url: None,
                         profile: AppProfile::default(),
                     });
                 }
@@ -439,7 +482,93 @@ fn scan_xbox_uwp_apps() -> Vec<AppEntry> {
     Vec::new()
 }
 
-/// Scans all supported sources (Start Menu, Steam, Epic, GOG, Xbox/UWP) and merges user manual apps + profiles.
+/// Extracts and caches real native PNG icons for .exe and .lnk applications in a single fast Windows batch pass.
+#[cfg(windows)]
+fn populate_native_icons(state: &AppState, apps: &mut [AppEntry]) {
+    let cache_dir = state.data_dir.join("icon-cache");
+    let _ = fs::create_dir_all(&cache_dir);
+
+    let mut to_extract: Vec<serde_json::Value> = Vec::new();
+
+    for app in apps.iter_mut() {
+        if app.icon_data_url.is_some() {
+            continue;
+        }
+        let png_path = cache_dir.join(format!("{}.png", app.id));
+        if png_path.exists() {
+            app.icon_data_url = crate::core::shell::encode_image_as_data_url(&png_path, 512 * 1024);
+            continue;
+        }
+        let lower = app.executable.to_lowercase();
+        if (lower.ends_with(".exe") || lower.ends_with(".lnk")) && Path::new(&app.executable).exists() {
+            if to_extract.len() < 80 {
+                to_extract.push(serde_json::json!({
+                    "id": app.id,
+                    "src": app.executable,
+                    "out": png_path.to_string_lossy().to_string()
+                }));
+            }
+        }
+    }
+
+    if to_extract.is_empty() {
+        return;
+    }
+
+    let manifest_path = std::env::temp_dir().join("kerno_icon_jobs.json");
+    if let Ok(json) = serde_json::to_string(&to_extract) {
+        if fs::write(&manifest_path, json).is_ok() {
+            let ps_script = format!(
+                r#"
+Add-Type -AssemblyName System.Drawing
+$shell = New-Object -ComObject WScript.Shell
+$jobs = Get-Content -Raw -Encoding UTF8 '{}' | ConvertFrom-Json
+foreach ($j in $jobs) {{
+  try {{
+    $target = $j.src
+    if ($target -like '*.lnk') {{
+      $sc = $shell.CreateShortcut($target)
+      if ($sc.TargetPath -and (Test-Path $sc.TargetPath)) {{
+        $target = $sc.TargetPath
+      }}
+    }}
+    $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($target)
+    if ($ico) {{
+      $bmp = $ico.ToBitmap()
+      $bmp.Save($j.out, [System.Drawing.Imaging.ImageFormat]::Png)
+      $bmp.Dispose()
+      $ico.Dispose()
+    }}
+  }} catch {{}}
+}}
+"#,
+                manifest_path.to_string_lossy().replace('\'', "''")
+            );
+
+            let _ = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+            let _ = fs::remove_file(&manifest_path);
+        }
+    }
+
+    // Load newly extracted cached PNGs
+    for app in apps.iter_mut() {
+        if app.icon_data_url.is_none() {
+            let png_path = cache_dir.join(format!("{}.png", app.id));
+            if png_path.exists() {
+                app.icon_data_url =
+                    crate::core::shell::encode_image_as_data_url(&png_path, 512 * 1024);
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn populate_native_icons(_state: &AppState, _apps: &mut [AppEntry]) {}
+
+/// Scans all supported sources (Start Menu, Steam, Epic, GOG, Xbox/UWP) and merges user manual apps + profiles + native icons.
 pub fn scan_installed_apps(state: &AppState) -> Vec<AppEntry> {
     let mut apps = Vec::new();
     apps.extend(scan_steam_games());
@@ -467,6 +596,9 @@ pub fn scan_installed_apps(state: &AppState) -> Vec<AppEntry> {
     let mut seen = HashSet::new();
     apps.retain(|a| seen.insert(a.id.clone()));
 
+    // Populate real cached native icons on Windows 11
+    populate_native_icons(state, &mut apps);
+
     // Sort: favorites first, then most launched, then alphabetically
     apps.sort_by(|a, b| {
         b.favorite
@@ -489,7 +621,7 @@ pub fn add_manual_app(state: &AppState, input: AddAppInput) -> Result<AppEntry, 
         .parent()
         .map(|p| p.to_string_lossy().to_string());
 
-    let entry = AppEntry {
+    let mut entry = AppEntry {
         id: format!("manual_{}", Uuid::new_v4().simple()),
         name: clean_name.clone(),
         executable: clean_exec,
@@ -503,15 +635,21 @@ pub fn add_manual_app(state: &AppState, input: AddAppInput) -> Result<AppEntry, 
         favorite: input.favorite.unwrap_or(true),
         last_launched: None,
         launch_count: 0,
+        icon_data_url: None,
         profile: input.profile.unwrap_or_default(),
     };
+
+    populate_native_icons(state, std::slice::from_mut(&mut entry));
 
     {
         let mut cfg = state
             .config
             .lock()
             .map_err(|_| "No se pudo bloquear la configuración.".to_string())?;
-        cfg.custom_apps.push(entry.clone());
+        // Persist entry without storing huge base64 icon string inside config.json (it's cached in icon-cache/)
+        let mut to_store = entry.clone();
+        to_store.icon_data_url = None;
+        cfg.custom_apps.push(to_store);
     }
     state.save_config()?;
     Ok(entry)

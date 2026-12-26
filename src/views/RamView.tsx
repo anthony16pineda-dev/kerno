@@ -48,14 +48,12 @@ export const RamView: React.FC<RamViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      {/* Header Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#f3f4f6]">
-            Optimizador de Memoria RAM
-          </h1>
-          <p className="mt-0.5 text-[13px] text-[#a1a7b3]">
-            Recorta Working Sets, purga la Standby List de Windows 11 y controla apps de inicio y servicios opcionales sin perder reversibilidad.
+          <h2 className="text-[19px] font-semibold tracking-tight">Memoria RAM</h2>
+          <p className="mt-0.5 text-[12.5px] text-[var(--os-text-secondary)]">
+            Recorte de Working Sets, purga de Standby List, apps de inicio y servicios opcionales reversibles.
           </p>
         </div>
 
@@ -64,128 +62,107 @@ export const RamView: React.FC<RamViewProps> = ({
           type="button"
           disabled={purging}
           onClick={onPurgeRam}
-          className="fluent-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-[13px] font-semibold shrink-0 disabled:opacity-60"
+          className="os-btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2 text-[12.5px] font-semibold shrink-0 disabled:opacity-55"
         >
-          <Sparkles className={`h-4 w-4 ${purging ? 'animate-spin' : ''}`} />
-          <span>{purging ? 'Purgando memoria...' : 'Liberar RAM profunda ahora'}</span>
+          <Sparkles className={`h-3.5 w-3.5 ${purging ? 'animate-spin' : ''}`} />
+          <span>{purging ? 'Purgando...' : 'Liberar RAM profunda'}</span>
         </button>
       </div>
 
-      {/* Live Memory Breakdown Card */}
-      <div className="fluent-card rounded-2xl p-5 space-y-4">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      {/* macOS Storage/Memory Segmented Overview Bar */}
+      <div className="os-group p-4 space-y-3.5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div>
-            <div className="text-[11.5px] text-[#a1a7b3]">En uso activo</div>
-            <div className="mt-1 text-[22px] font-semibold tracking-tight tabular-nums text-[#f3f4f6]">
+            <div className="text-[11px] text-[var(--os-text-secondary)]">En uso activo</div>
+            <div className="mt-0.5 text-[20px] font-semibold tabular-nums">
               {overview ? formatMbToGb(overview.usedMb) : '--'}
             </div>
-            <div className="text-[11px] text-[#717784] tabular-nums">
+            <div className="text-[11px] text-[var(--os-text-muted)] tabular-nums">
               {usedPct.toFixed(1)}% de {overview ? formatMbToGb(overview.totalMb) : '--'}
             </div>
           </div>
 
           <div>
-            <div className="text-[11.5px] text-[#a1a7b3]">Disponible</div>
-            <div className="mt-1 text-[22px] font-semibold tracking-tight tabular-nums text-[#4cc38a]">
+            <div className="text-[11px] text-[var(--os-text-secondary)]">Disponible</div>
+            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-[var(--os-success)]">
               {overview ? formatMbToGb(overview.availableMb) : '--'}
             </div>
-            <div className="text-[11px] text-[#717784]">Lista para juegos y apps</div>
+            <div className="text-[11px] text-[var(--os-text-muted)]">Inmediata</div>
           </div>
 
           <div>
-            <div className="text-[11.5px] text-[#a1a7b3]">Caché Standby</div>
-            <div className="mt-1 text-[22px] font-semibold tracking-tight tabular-nums text-[#f0b443]">
+            <div className="text-[11px] text-[var(--os-text-secondary)]">Standby en caché</div>
+            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-[var(--os-warning)]">
               {overview ? formatMbToGb(overview.standbyEstimateMb) : '--'}
             </div>
-            <div className="text-[11px] text-[#717784]">Purgable vía NtSetSystemInfo</div>
+            <div className="text-[11px] text-[var(--os-text-muted)]">Purgable</div>
           </div>
 
           <div>
-            <div className="text-[11.5px] text-[#a1a7b3]">Servicios pausados</div>
-            <div className="mt-1 text-[22px] font-semibold tracking-tight tabular-nums text-[#60cdff]">
+            <div className="text-[11px] text-[var(--os-text-secondary)]">Servicios pausados</div>
+            <div className="mt-0.5 text-[20px] font-semibold tabular-nums text-[var(--os-accent)]">
               {pausedCount}
             </div>
-            <div className="text-[11px] text-[#717784]">100% restaurables en 1 clic</div>
+            <div className="text-[11px] text-[var(--os-text-muted)]">Restaurables</div>
           </div>
         </div>
 
-        {/* Segmented RAM Bar */}
         <div className="space-y-2">
-          <div className="flex h-3 w-full overflow-hidden rounded-full bg-white/[0.07]">
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[var(--os-slider-track)]">
             <div
-              className="h-full bg-[#60cdff] transition-all duration-500"
+              className="h-full bg-[var(--os-accent)] transition-all duration-500"
               style={{ width: `${Math.min(100, usedPct)}%` }}
-              title="RAM en uso"
             />
             <div
-              className="h-full bg-[#f0b443]/75 transition-all duration-500"
+              className="h-full bg-[var(--os-warning)] transition-all duration-500"
               style={{ width: `${Math.max(0, standbyPct)}%` }}
-              title="Standby List"
             />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#a1a7b3]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--os-text-secondary)]">
             <div className="flex items-center gap-4">
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#60cdff]" />
-                En uso activo
+                <span className="h-2 w-2 rounded-full bg-[var(--os-accent)]" />
+                Activa
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#f0b443]" />
-                Standby List en caché
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-white/20" />
-                Libre inmediata
+                <span className="h-2 w-2 rounded-full bg-[var(--os-warning)]" />
+                Standby List
               </span>
             </div>
             {lastPurge && (
-              <span className="text-[#4cc38a] font-medium tabular-nums">
-                Última limpieza: {lastPurge.freedMb} MB liberados ({lastPurge.processesTrimmed} procesos)
+              <span className="font-medium text-[var(--os-success)] tabular-nums">
+                Última purga: {lastPurge.freedMb} MB liberados ({lastPurge.processesTrimmed} procesos)
               </span>
             )}
           </div>
         </div>
       </div>
 
-      {/* Sub-navigation Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] pb-2.5">
-        <div className="flex items-center gap-1.5">
-          <button
-            id="tab-ram-services"
-            type="button"
-            onClick={() => setSubTab('services')}
-            className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
-              subTab === 'services'
-                ? 'bg-white/[0.1] text-white'
-                : 'text-[#a1a7b3] hover:bg-white/[0.05] hover:text-white'
-            }`}
-          >
-            Servicios opcionales ({services.length})
-          </button>
-          <button
-            id="tab-ram-startup"
-            type="button"
-            onClick={() => setSubTab('startup')}
-            className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
-              subTab === 'startup'
-                ? 'bg-white/[0.1] text-white'
-                : 'text-[#a1a7b3] hover:bg-white/[0.05] hover:text-white'
-            }`}
-          >
-            Inicio de Windows ({enabledStartupCount} activos)
-          </button>
-          <button
-            id="tab-ram-processes"
-            type="button"
-            onClick={() => setSubTab('processes')}
-            className={`rounded-lg px-3 py-1.5 text-[12.5px] font-medium transition-colors ${
-              subTab === 'processes'
-                ? 'bg-white/[0.1] text-white'
-                : 'text-[#a1a7b3] hover:bg-white/[0.05] hover:text-white'
-            }`}
-          >
-            Mayor consumo ({overview?.topProcesses.length ?? 0})
-          </button>
+      {/* macOS Segmented Control */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-[10px] bg-[var(--os-control-bg)] p-0.5 border border-[var(--os-divider)]">
+          {[
+            { id: 'services', label: `Servicios (${services.length})` },
+            { id: 'startup', label: `Inicio (${enabledStartupCount})` },
+            { id: 'processes', label: `Procesos (${overview?.topProcesses.length ?? 0})` },
+          ].map((t) => {
+            const active = subTab === t.id;
+            return (
+              <button
+                key={t.id}
+                id={`tab-ram-${t.id}`}
+                type="button"
+                onClick={() => setSubTab(t.id as 'services' | 'startup' | 'processes')}
+                className={`rounded-[8px] px-3 py-1 text-[12px] font-medium transition-colors ${
+                  active
+                    ? 'bg-[var(--os-accent)] text-white shadow-sm'
+                    : 'text-[var(--os-text-secondary)] hover:text-[var(--os-text)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
         </div>
 
         {subTab === 'services' && pausedCount > 0 && (
@@ -193,57 +170,48 @@ export const RamView: React.FC<RamViewProps> = ({
             id="btn-restore-all-services"
             type="button"
             onClick={onRestoreAllServices}
-            className="fluent-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium text-[#60cdff]"
+            className="os-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium text-[var(--os-accent)]"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>Restaurar todos los pausados ({pausedCount})</span>
+            <span>Restaurar todos ({pausedCount})</span>
           </button>
         )}
       </div>
 
-      {/* Sub-tab Content: Reversible Optional Services */}
+      {/* Reversible Services Grouped List */}
       {subTab === 'services' && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-[11.5px] text-[#a1a7b3] pb-1">
-            <ShieldCheck className="h-4 w-4 text-[#4cc38a] shrink-0" />
-            <span>
-              Solo se muestran servicios opcionales seguros. Cada cambio guarda un snapshot automático en JSON para revertirlo en 1 clic.
-            </span>
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-2 text-[11.5px] text-[var(--os-text-secondary)]">
+            <ShieldCheck className="h-4 w-4 text-[var(--os-success)] shrink-0" />
+            <span>Lista segura de servicios opcionales. Cada cambio guarda un snapshot automático en JSON.</span>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+          <div className="os-group divide-y divide-[var(--os-divider)] overflow-hidden">
             {services.map((svc) => {
               const isRunning = svc.status === 'En ejecución';
               const busy = busyService === svc.name;
               return (
                 <div
                   key={svc.name}
-                  className="fluent-card flex items-start justify-between gap-3 rounded-xl p-3.5"
+                  className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-[var(--os-group-hover)] transition-colors"
                 >
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[13px] font-semibold text-[#f3f4f6]">
-                        {svc.displayName}
-                      </span>
-                      <span className="rounded bg-white/[0.055] px-1.5 py-0.5 text-[10.5px] text-[#a1a7b3]">
+                      <span className="text-[13px] font-medium">{svc.displayName}</span>
+                      <span className="rounded-md bg-[var(--os-control-bg)] px-1.5 py-0.5 text-[10px] text-[var(--os-text-secondary)]">
                         {svc.category}
                       </span>
-                    </div>
-                    <p className="text-[11.5px] leading-relaxed text-[#8c92a0]">
-                      {svc.description}
-                    </p>
-                    <div className="flex items-center gap-2 pt-0.5 text-[11px]">
                       <span
-                        className={`font-medium ${
-                          isRunning ? 'text-[#4cc38a]' : 'text-[#a1a7b3]'
+                        className={`text-[11px] font-medium ${
+                          isRunning ? 'text-[var(--os-success)]' : 'text-[var(--os-text-muted)]'
                         }`}
                       >
-                        ● {svc.status}
+                        · {svc.status}
                       </span>
-                      {svc.pausedByKerno && (
-                        <span className="text-[#60cdff]">· Pausado por Kerno</span>
-                      )}
                     </div>
+                    <p className="mt-0.5 text-[11.5px] text-[var(--os-text-secondary)]">
+                      {svc.description}
+                    </p>
                   </div>
 
                   <button
@@ -252,8 +220,8 @@ export const RamView: React.FC<RamViewProps> = ({
                     onClick={() => onToggleService(svc)}
                     className={`shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium transition-colors disabled:opacity-45 ${
                       isRunning
-                        ? 'fluent-btn-secondary text-[#f3f4f6]'
-                        : 'bg-[#60cdff]/15 text-[#60cdff] hover:bg-[#60cdff]/25'
+                        ? 'os-btn-secondary'
+                        : 'bg-[var(--os-accent-soft)] text-[var(--os-accent)] hover:opacity-90'
                     }`}
                   >
                     {isRunning ? (
@@ -275,94 +243,89 @@ export const RamView: React.FC<RamViewProps> = ({
         </div>
       )}
 
-      {/* Sub-tab Content: Windows Startup Apps */}
+      {/* Startup Items Grouped List */}
       {subTab === 'startup' && (
-        <div className="fluent-card overflow-hidden rounded-xl">
-          <div className="divide-y divide-white/[0.06]">
-            {startupItems.length === 0 ? (
-              <div className="p-8 text-center text-[13px] text-[#717784]">
-                No se detectaron aplicaciones de inicio registradas.
-              </div>
-            ) : (
-              startupItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-white/[0.025]"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[13px] font-medium text-[#f3f4f6]">{item.name}</span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                          item.impact === 'Alto'
-                            ? 'bg-[#f06a78]/15 text-[#f06a78]'
-                            : item.impact === 'Medio'
-                              ? 'bg-[#f0b443]/15 text-[#f0b443]'
-                              : 'bg-white/[0.06] text-[#a1a7b3]'
-                        }`}
-                      >
-                        Impacto {item.impact}
-                      </span>
-                      <span className="text-[10.5px] font-mono-code text-[#717784]">
-                        {item.location}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 truncate text-[11px] font-mono-code text-[#717784]">
-                      {item.command}
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onToggleStartup(item)}
-                    className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-                      item.enabled ? 'bg-[#0078d4]' : 'bg-white/[0.14]'
-                    }`}
-                    title={item.enabled ? 'Desactivar del inicio' : 'Activar al inicio'}
-                  >
+        <div className="os-group divide-y divide-[var(--os-divider)] overflow-hidden">
+          {startupItems.length === 0 ? (
+            <div className="p-8 text-center text-[12.5px] text-[var(--os-text-muted)]">
+              No se detectaron aplicaciones de inicio registradas.
+            </div>
+          ) : (
+            startupItems.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-[var(--os-group-hover)] transition-colors"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-medium">{item.name}</span>
                     <span
-                      className={`block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                        item.enabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                        item.impact === 'Alto'
+                          ? 'bg-[var(--os-danger)]/15 text-[var(--os-danger)]'
+                          : item.impact === 'Medio'
+                            ? 'bg-[var(--os-warning)]/15 text-[var(--os-warning)]'
+                            : 'bg-[var(--os-control-bg)] text-[var(--os-text-secondary)]'
                       }`}
-                    />
-                  </button>
+                    >
+                      Impacto {item.impact}
+                    </span>
+                    <span className="text-[10.5px] font-mono-code text-[var(--os-text-muted)]">
+                      {item.location}
+                    </span>
+                  </div>
+                  <div className="mt-0.5 truncate text-[11px] font-mono-code text-[var(--os-text-muted)]">
+                    {item.command}
+                  </div>
                 </div>
-              ))
-            )}
-          </div>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleStartup(item)}
+                  className={`relative h-[22px] w-10 shrink-0 rounded-full transition-colors ${
+                    item.enabled ? 'bg-[var(--os-accent)]' : 'bg-[var(--os-control-hover)]'
+                  }`}
+                >
+                  <span
+                    className={`block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform ${
+                      item.enabled ? 'translate-x-[20px]' : 'translate-x-[2px]'
+                    }`}
+                  />
+                </button>
+              </div>
+            ))
+          )}
         </div>
       )}
 
-      {/* Sub-tab Content: Top Memory Processes */}
+      {/* Top Processes Grouped List */}
       {subTab === 'processes' && (
-        <div className="fluent-card overflow-hidden rounded-xl">
-          <div className="divide-y divide-white/[0.06]">
-            {(overview?.topProcesses ?? []).map((p) => {
-              const pct = overview && overview.totalMb > 0 ? (p.memoryMb / overview.totalMb) * 100 : 0;
-              return (
-                <div key={p.pid} className="flex items-center justify-between gap-4 px-4 py-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Activity className="h-4 w-4 text-[#60cdff] shrink-0" />
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium text-[#f3f4f6]">{p.name}</div>
-                      <div className="text-[11px] font-mono-code text-[#717784]">PID {p.pid}</div>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="hidden sm:block h-1.5 w-28 overflow-hidden rounded-full bg-white/[0.07]">
-                      <div
-                        className="h-full rounded-full bg-[#60cdff]"
-                        style={{ width: `${Math.min(100, Math.max(4, pct * 3.5))}%` }}
-                      />
-                    </div>
-                    <span className="w-20 text-right text-[13px] font-medium tabular-nums text-[#e5e7eb]">
-                      {formatMbToGb(p.memoryMb)}
-                    </span>
+        <div className="os-group divide-y divide-[var(--os-divider)] overflow-hidden">
+          {(overview?.topProcesses ?? []).map((p) => {
+            const pct = overview && overview.totalMb > 0 ? (p.memoryMb / overview.totalMb) * 100 : 0;
+            return (
+              <div key={p.pid} className="flex items-center justify-between gap-4 px-4 py-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Activity className="h-4 w-4 text-[var(--os-accent)] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="truncate text-[13px] font-medium">{p.name}</div>
+                    <div className="text-[11px] font-mono-code text-[var(--os-text-muted)]">PID {p.pid}</div>
                   </div>
                 </div>
-              );
-            })}
-          </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <div className="hidden sm:block h-1.5 w-24 overflow-hidden rounded-full bg-[var(--os-slider-track)]">
+                    <div
+                      className="h-full rounded-full bg-[var(--os-accent)]"
+                      style={{ width: `${Math.min(100, Math.max(4, pct * 3.5))}%` }}
+                    />
+                  </div>
+                  <span className="w-20 text-right text-[13px] font-medium tabular-nums">
+                    {formatMbToGb(p.memoryMb)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

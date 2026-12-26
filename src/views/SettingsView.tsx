@@ -1,15 +1,5 @@
 import React from 'react';
-import {
-  CheckCircle2,
-  History,
-  Keyboard,
-  Lock,
-  Monitor,
-  PlusCircle,
-  RotateCcw,
-  ShieldCheck,
-  Sliders,
-} from 'lucide-react';
+import { CheckCircle2, History, Keyboard, Lock, PlusCircle, RotateCcw, ShieldCheck } from 'lucide-react';
 import { isSimulationMode, isTauriRuntime } from '../services/api';
 import type { SafetyStatus, ShellStatus, SnapshotEntry } from '../types/kerno';
 import { formatShortDate } from '../utils/format';
@@ -21,6 +11,7 @@ interface SettingsViewProps {
   busyAction: string | null;
   onToggleStartupShell: (enabled: boolean) => void;
   onToggleUiUnload: (enabled: boolean) => void;
+  onChangeExplorerMode: (mode: 'oem_compatible' | 'kill_explorer') => void;
   onInstallElevatedTask: () => void;
   onCreateRestorePoint: () => void;
   onCreateSnapshot: () => void;
@@ -35,259 +26,248 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   busyAction,
   onToggleStartupShell,
   onToggleUiUnload,
+  onChangeExplorerMode,
   onInstallElevatedTask,
   onCreateRestorePoint,
   onCreateSnapshot,
   onRestoreSnapshot,
   onToggleSimulationMode,
 }) => {
-  const startupEnabled = Boolean(safetyStatus?.startupShellTaskInstalled || shellStatus?.startupShellEnabled);
+  const startupEnabled = Boolean(
+    safetyStatus?.startupShellTaskInstalled || shellStatus?.startupShellEnabled,
+  );
   const elevatedInstalled = Boolean(safetyStatus?.elevatedTaskInstalled);
   const unloadEnabled = shellStatus?.uiUnloadEnabled ?? true;
+  const explorerMode =
+    shellStatus?.explorerMode === 'kill_explorer' ? 'kill_explorer' : 'oem_compatible';
 
   return (
     <div className="space-y-5">
-      {/* Header */}
       <div>
-        <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#f3f4f6]">
-          Ajustes, Permisos y Seguridad
-        </h1>
-        <p className="mt-0.5 text-[13px] text-[#a1a7b3]">
-          Configura el arranque seguro en Modo Launcher, la elevación silenciosa sin UAC repetitivo y tus respaldos en 1 clic.
+        <h2 className="text-[19px] font-semibold tracking-tight">Seguridad y Sistema</h2>
+        <p className="mt-0.5 text-[12.5px] text-[var(--os-text-secondary)]">
+          Modo de reemplazo del escritorio (compatibilidad con teclas Fn), arranque seguro, UAC y respaldos JSON.
         </p>
       </div>
 
-      {/* Section 1: Launcher Mode & Startup Shell */}
-      <div className="fluent-card rounded-2xl p-5 space-y-4">
-        <div className="flex items-center gap-2.5 border-b border-white/[0.06] pb-3">
-          <Monitor className="h-4 w-4 text-[#60cdff]" />
-          <h2 className="text-[14px] font-semibold text-[#f3f4f6]">
-            Modo Launcher y arranque de Windows 11
-          </h2>
+      {/* Grouped Launcher Mode & Boot Settings */}
+      <div className="os-group divide-y divide-[var(--os-divider)]">
+        <div className="px-4 py-3.5 space-y-2.5">
+          <div>
+            <div className="text-[13px] font-medium">
+              Modo Launcher y compatibilidad con teclas Fn (volumen, brillo y teclado iluminado)
+            </div>
+            <div className="mt-0.5 text-[11.5px] text-[var(--os-text-secondary)]">
+              Elige cómo sustituye Kerno el escritorio de Windows 11 al activar Modo Launcher.
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              id="btn-mode-oem"
+              type="button"
+              onClick={() => onChangeExplorerMode('oem_compatible')}
+              className={`rounded-xl border p-3 text-left transition-colors ${
+                explorerMode === 'oem_compatible'
+                  ? 'border-[var(--os-accent)] bg-[var(--os-accent-soft)]'
+                  : 'border-[var(--os-divider)] bg-[var(--os-control-bg)] hover:bg-[var(--os-control-hover)]'
+              }`}
+            >
+              <div className="text-[12.5px] font-semibold">
+                Compatible con teclas OEM (Recomendado)
+              </div>
+              <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--os-text-secondary)]">
+                Oculta la barra de tareas y recorta la RAM de Explorer. Mantiene 100% activos brillo de teclado, brillo de pantalla, volumen y teclas Fn del fabricante.
+              </div>
+            </button>
+
+            <button
+              id="btn-mode-extreme"
+              type="button"
+              onClick={() => onChangeExplorerMode('kill_explorer')}
+              className={`rounded-xl border p-3 text-left transition-colors ${
+                explorerMode === 'kill_explorer'
+                  ? 'border-[var(--os-accent)] bg-[var(--os-accent-soft)]'
+                  : 'border-[var(--os-divider)] bg-[var(--os-control-bg)] hover:bg-[var(--os-control-hover)]'
+              }`}
+            >
+              <div className="text-[12.5px] font-semibold">
+                Extremo (Detener explorer.exe)
+              </div>
+              <div className="mt-0.5 text-[11px] leading-relaxed text-[var(--os-text-secondary)]">
+                Cierra explorer.exe para máximo ahorro de RAM. Kerno gestiona volumen y brillo de pantalla vía motor nativo Fn + OSD (el brillo de teclado depende del firmware OEM).
+              </div>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-[13px] font-medium text-[#f3f4f6]">
-              Arrancar directamente en Modo Launcher al iniciar sesión
+        <div className="flex items-start justify-between gap-4 px-4 py-3.5">
+          <div>
+            <div className="text-[13px] font-medium">Arrancar en Modo Launcher al iniciar sesión</div>
+            <div className="mt-0.5 text-[11.5px] text-[var(--os-text-secondary)]">
+              Registra <span className="font-mono-code">KernoStartupShell</span>. Mantén <strong>Shift</strong> al entrar para iniciar el escritorio normal de Windows.
             </div>
-            <p className="text-[12px] leading-relaxed text-[#8c92a0]">
-              Instala una Tarea Programada segura (<span className="font-mono-code text-[#d1d5db]">KernoStartupShell</span>) que abre Kerno y detiene{' '}
-              <span className="font-mono-code text-[#d1d5db]">explorer.exe</span> al entrar. Si mantienes pulsada la tecla{' '}
-              <strong className="text-[#f3f4f6]">Shift</strong> al iniciar sesión, Windows entra al escritorio normal automáticamente.
-            </p>
           </div>
           <button
             id="toggle-startup-shell"
             type="button"
             disabled={busyAction === 'startup_shell'}
             onClick={() => onToggleStartupShell(!startupEnabled)}
-            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
-              startupEnabled ? 'bg-[#0078d4]' : 'bg-white/[0.14]'
+            className={`relative h-[22px] w-10 shrink-0 rounded-full transition-colors disabled:opacity-50 ${
+              startupEnabled ? 'bg-[var(--os-accent)]' : 'bg-[var(--os-control-hover)]'
             }`}
           >
             <span
-              className={`block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                startupEnabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
+              className={`block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform ${
+                startupEnabled ? 'translate-x-[20px]' : 'translate-x-[2px]'
               }`}
             />
           </button>
         </div>
 
-        <div className="flex items-start justify-between gap-4 border-t border-white/[0.06] pt-4">
-          <div className="space-y-1">
-            <div className="text-[13px] font-medium text-[#f3f4f6]">
-              Descargar ventana WebView2 al abrir aplicaciones (~5 MB RAM)
+        <div className="flex items-start justify-between gap-4 px-4 py-3.5">
+          <div>
+            <div className="text-[13px] font-medium">Descargar WebView2 al abrir aplicaciones (~5 MB RAM)</div>
+            <div className="mt-0.5 text-[11.5px] text-[var(--os-text-secondary)]">
+              Deja activo solo el vigilante en Rust en Modo Launcher y vuelve al cerrar la app o con <span className="font-mono-code">Ctrl+Shift+Space</span>.
             </div>
-            <p className="text-[12px] leading-relaxed text-[#8c92a0]">
-              En Modo Launcher destruye la interfaz web mientras ejecutas una app pesada o juego, dejando únicamente el proceso vigilante en Rust. Reaparece al cerrar la app o con{' '}
-              <span className="font-mono-code text-[#d1d5db]">Ctrl+Shift+Space</span>.
-            </p>
           </div>
           <button
             id="toggle-ui-unload"
             type="button"
             onClick={() => onToggleUiUnload(!unloadEnabled)}
-            className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
-              unloadEnabled ? 'bg-[#0078d4]' : 'bg-white/[0.14]'
+            className={`relative h-[22px] w-10 shrink-0 rounded-full transition-colors ${
+              unloadEnabled ? 'bg-[var(--os-accent)]' : 'bg-[var(--os-control-hover)]'
             }`}
           >
             <span
-              className={`block h-3.5 w-3.5 rounded-full bg-white transition-transform ${
-                unloadEnabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
+              className={`block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform ${
+                unloadEnabled ? 'translate-x-[20px]' : 'translate-x-[2px]'
               }`}
             />
           </button>
         </div>
 
-        {/* Hotkey Reference */}
-        <div className="grid grid-cols-1 gap-2.5 rounded-xl bg-white/[0.03] border border-white/[0.055] p-3.5 sm:grid-cols-3">
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5 text-[11px] text-[#a1a7b3]">
-              <Keyboard className="h-3.5 w-3.5 text-[#60cdff]" />
-              <span>Despertar Launcher</span>
+        <div className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-3 text-[11.5px]">
+          <div>
+            <div className="flex items-center gap-1.5 text-[var(--os-text-secondary)]">
+              <Keyboard className="h-3.5 w-3.5 text-[var(--os-accent)]" />
+              <span>Despertar Kerno</span>
             </div>
-            <div className="font-mono-code text-[12.5px] font-semibold text-[#f3f4f6]">
+            <div className="mt-0.5 font-mono-code font-semibold">
               {safetyStatus?.wakeHotkey ?? 'Ctrl + Shift + Space'}
             </div>
           </div>
-
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-1.5 text-[11px] text-[#a1a7b3]">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#f0b443]" />
-              <span>Emergencia: restaurar Explorer</span>
+          <div>
+            <div className="flex items-center gap-1.5 text-[var(--os-text-secondary)]">
+              <ShieldCheck className="h-3.5 w-3.5 text-[var(--os-warning)]" />
+              <span>Emergencia Explorer</span>
             </div>
-            <div className="font-mono-code text-[12.5px] font-semibold text-[#f0b443]">
+            <div className="mt-0.5 font-mono-code font-semibold text-[var(--os-warning)]">
               {safetyStatus?.emergencyHotkey ?? 'Ctrl + Alt + Shift + E'}
             </div>
           </div>
-
-          <div className="space-y-0.5">
-            <div className="text-[11px] text-[#a1a7b3]">Rescate por terminal</div>
-            <div className="font-mono-code text-[11.5px] text-[#d1d5db]">
-              kerno.exe --restore-explorer
-            </div>
+          <div>
+            <div className="text-[var(--os-text-secondary)]">Rescate terminal</div>
+            <div className="mt-0.5 font-mono-code text-[11px]">kerno.exe --restore-explorer</div>
           </div>
         </div>
       </div>
 
-      {/* Section 2: UAC Silent Elevation & Windows Restore Point */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="fluent-card flex flex-col justify-between rounded-2xl p-5 space-y-4">
-          <div className="space-y-2">
+      {/* Elevation & Restore Point Row */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="os-group flex flex-col justify-between p-4 space-y-3">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Lock className="h-4 w-4 text-[#60cdff]" />
-                <h2 className="text-[14px] font-semibold text-[#f3f4f6]">
-                  Elevación silenciosa segura (UAC)
-                </h2>
-              </div>
+              <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold">
+                <Lock className="h-4 w-4 text-[var(--os-accent)]" />
+                Elevación silenciosa (UAC)
+              </span>
               {elevatedInstalled && (
-                <span className="inline-flex items-center gap-1 rounded bg-[#4cc38a]/15 px-2 py-0.5 text-[11px] font-medium text-[#4cc38a]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--os-success)]/15 px-2 py-0.5 text-[10.5px] font-medium text-[var(--os-success)]">
                   <CheckCircle2 className="h-3 w-3" />
-                  Instalada
+                  Activa
                 </span>
               )}
             </div>
-            <p className="text-[12px] leading-relaxed text-[#8c92a0]">
-              Registra una Tarea Programada con <span className="font-mono-code text-[#d1d5db]">HighestAvailable</span> para purgar la Standby List, pausar servicios, limpiar WinSxS y ajustar la CPU sin ventanas UAC repetitivas.
+            <p className="text-[11.5px] text-[var(--os-text-secondary)]">
+              Evita ventanas UAC repetitivas al purgar Standby List, servicios, DISM y CPU.
             </p>
-            <div className="text-[11.5px] text-[#a1a7b3]">
-              Estado actual de esta sesión:{' '}
-              <strong className={safetyStatus?.isElevated ? 'text-[#4cc38a]' : 'text-[#f0b443]'}>
-                {safetyStatus?.isElevated ? 'Ejecutando como Administrador' : 'Usuario estándar'}
-              </strong>
-            </div>
           </div>
-
           <button
             id="btn-install-elevated-task"
             type="button"
             disabled={busyAction === 'elevated_task'}
             onClick={onInstallElevatedTask}
-            className="fluent-btn-secondary w-full rounded-lg px-3.5 py-2 text-[12.5px] font-medium disabled:opacity-50"
+            className="os-btn-secondary w-full rounded-lg px-3 py-1.5 text-[12px] font-medium disabled:opacity-45"
           >
-            {busyAction === 'elevated_task'
-              ? 'Configurando tarea...'
-              : elevatedInstalled
-                ? 'Re-registrar tarea elevada silenciosa'
-                : 'Instalar tarea elevada silenciosa'}
+            {elevatedInstalled ? 'Re-registrar tarea elevada' : 'Instalar tarea elevada silenciosa'}
           </button>
         </div>
 
-        <div className="fluent-card flex flex-col justify-between rounded-2xl p-5 space-y-4">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[#4cc38a]" />
-              <h2 className="text-[14px] font-semibold text-[#f3f4f6]">
-                Punto de Restauración de Windows
-              </h2>
-            </div>
-            <p className="text-[12px] leading-relaxed text-[#8c92a0]">
-              Crea un punto de restauración nativo de Windows 11 (<span className="font-mono-code text-[#d1d5db]">Checkpoint-Computer</span>) antes de ejecutar limpiezas profundas del sistema o cambios grandes.
+        <div className="os-group flex flex-col justify-between p-4 space-y-3">
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold">
+              <ShieldCheck className="h-4 w-4 text-[var(--os-success)]" />
+              Punto de Restauración Windows
+            </span>
+            <p className="text-[11.5px] text-[var(--os-text-secondary)]">
+              Último creado: <strong>{formatShortDate(safetyStatus?.lastRestorePoint ?? null)}</strong>
             </p>
-            <div className="text-[11.5px] text-[#a1a7b3]">
-              Último punto creado:{' '}
-              <strong className="text-[#f3f4f6]">
-                {formatShortDate(safetyStatus?.lastRestorePoint ?? null)}
-              </strong>
-            </div>
           </div>
-
           <button
             id="btn-create-restore-point"
             type="button"
             disabled={busyAction === 'restore_point'}
             onClick={onCreateRestorePoint}
-            className="fluent-btn-secondary w-full rounded-lg px-3.5 py-2 text-[12.5px] font-medium disabled:opacity-50"
+            className="os-btn-secondary w-full rounded-lg px-3 py-1.5 text-[12px] font-medium disabled:opacity-45"
           >
-            {busyAction === 'restore_point'
-              ? 'Creando punto de restauración...'
-              : 'Crear Punto de Restauración ahora'}
+            {busyAction === 'restore_point' ? 'Creando...' : 'Crear Punto de Restauración ahora'}
           </button>
         </div>
       </div>
 
-      {/* Section 3: Local JSON Snapshots & 1-Click Rollback */}
-      <div className="fluent-card rounded-2xl p-5 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3">
+      {/* JSON Snapshots */}
+      <div className="os-group overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[var(--os-divider)]">
           <div className="flex items-center gap-2">
-            <History className="h-4 w-4 text-[#60cdff]" />
-            <div>
-              <h2 className="text-[14px] font-semibold text-[#f3f4f6]">
-                Snapshots locales JSON (Deshacer en 1 clic)
-              </h2>
-              <p className="text-[11.5px] text-[#8c92a0]">
-                Guardados en <span className="font-mono-code">%APPDATA%\Kerno\snapshots</span> antes de cada cambio en servicios, inicio o energía.
-              </p>
-            </div>
+            <History className="h-4 w-4 text-[var(--os-accent)]" />
+            <span className="text-[13px] font-semibold">Snapshots locales JSON (Deshacer en 1 clic)</span>
           </div>
-
           <button
             id="btn-create-snapshot"
             type="button"
             disabled={busyAction === 'create_snapshot'}
             onClick={onCreateSnapshot}
-            className="fluent-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-semibold disabled:opacity-50"
+            className="os-btn-primary inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-[12px] font-semibold disabled:opacity-45"
           >
             <PlusCircle className="h-3.5 w-3.5" />
-            <span>Crear snapshot manual</span>
+            <span>Crear snapshot</span>
           </button>
         </div>
 
-        <div className="divide-y divide-white/[0.06]">
+        <div className="divide-y divide-[var(--os-divider)]">
           {snapshots.length === 0 ? (
-            <p className="py-6 text-center text-[12.5px] text-[#717784]">
-              Aún no hay snapshots registrados. Se crearán automáticamente al pausar servicios o cambiar perfiles.
-            </p>
+            <div className="p-6 text-center text-[12px] text-[var(--os-text-muted)]">
+              Sin snapshots todavía.
+            </div>
           ) : (
             snapshots.map((snap) => (
-              <div
-                key={snap.id}
-                className="flex items-center justify-between gap-3 py-2.5"
-              >
+              <div key={snap.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-[13px] font-medium text-[#f3f4f6]">
-                      {snap.label}
-                    </span>
-                    <span className="rounded bg-white/[0.055] px-1.5 py-0.5 text-[10px] uppercase text-[#a1a7b3]">
-                      {snap.kind}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-[#717784] tabular-nums">
-                    {formatShortDate(snap.createdAt)} · {snap.itemsCount} elementos respaldados
+                  <div className="truncate text-[12.5px] font-medium">{snap.label}</div>
+                  <div className="text-[11px] text-[var(--os-text-muted)] tabular-nums">
+                    {formatShortDate(snap.createdAt)} · {snap.itemsCount} elementos
                   </div>
                 </div>
-
                 <button
                   type="button"
                   disabled={busyAction === snap.id}
                   onClick={() => onRestoreSnapshot(snap.id)}
-                  className="fluent-btn-secondary shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] font-medium text-[#60cdff] disabled:opacity-50"
+                  className="os-btn-secondary shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-[11.5px] font-medium text-[var(--os-accent)]"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  <span>{busyAction === snap.id ? 'Restaurando...' : 'Restaurar'}</span>
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Restaurar</span>
                 </button>
               </div>
             ))
@@ -295,27 +275,18 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* Section 4: Simulation Mode Info */}
-      <div className="fluent-card flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <Sliders className="h-4 w-4 text-[#a1a7b3]" />
-          <div className="text-[12px] text-[#a1a7b3]">
-            Entorno:{' '}
-            <strong className="text-[#f3f4f6]">
-              {isTauriRuntime() ? 'Tauri Nativo (Windows 11)' : 'Previsualización Web (Modo Simulación)'}
-            </strong>
-          </div>
-        </div>
-        {isTauriRuntime() && onToggleSimulationMode && (
+      {isTauriRuntime() && onToggleSimulationMode && (
+        <div className="os-group flex items-center justify-between px-4 py-2.5 text-[12px]">
+          <span className="text-[var(--os-text-secondary)]">Modo de ejecución</span>
           <button
             type="button"
             onClick={onToggleSimulationMode}
-            className="fluent-btn-secondary rounded-lg px-3 py-1.5 text-[11.5px] font-medium"
+            className="os-btn-secondary rounded-lg px-3 py-1 text-[11.5px] font-medium"
           >
-            {isSimulationMode() ? 'Volver a APIs reales de Windows' : 'Activar modo simulación'}
+            {isSimulationMode() ? 'Volver a APIs reales de Windows' : 'Probar en modo simulación'}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 };

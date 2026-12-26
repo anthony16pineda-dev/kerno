@@ -1,5 +1,10 @@
-use crate::models::{BatteryInfo, RunningWindow, ShellStatus, SystemControlsState, SystemMetrics, WifiInfo};
-use crate::state::{AppState, EXPLORER_SUSPENDED_GLOBAL};
+use crate::models::{
+    AppearanceConfig, BatteryInfo, RunningWindow, ShellStatus, SystemControlsState, SystemMetrics,
+    WallpaperInfo, WifiInfo,
+};
+use crate::state::{AppState, EXPLORER_HIDDEN_GLOBAL, EXPLORER_SUSPENDED_GLOBAL};
+use base64::Engine;
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use sysinfo::{Disks, System};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -10,11 +15,15 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Install a panic hook so if Kerno ever crashes while explorer.exe is stopped,
-/// Windows Explorer is restored immediately (never leaving a black screen).
+/// Install a panic hook so if Kerno ever crashes while explorer.exe is stopped or hidden,
+/// the Windows desktop & taskbar are restored immediately (never leaving a black screen).
 pub fn install_explorer_panic_guard() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        if EXPLORER_HIDDEN_GLOBAL.load(Ordering::SeqCst) {
+            show_explorer_shell();
+            EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
+        }
         if EXPLORER_SUSPENDED_GLOBAL.load(Ordering::SeqCst) {
             let _ = start_explorer();
             EXPLORER_SUSPENDED_GLOBAL.store(false, Ordering::SeqCst);
@@ -199,10 +208,108 @@ pub fn start_explorer() -> Result<(), String> {
     Ok(())
 }
 
+/// Hides Windows Taskbar & Desktop windows without terminating explorer.exe,
+/// and trims explorer.exe Working Set so RAM stays minimal while keeping 100% of
+/// laptop OEM hardware Fn keys (keyboard backlight, brightness, volume, fan keys) working natively.
+#[cfg(windows)]
+pub fn hide_explorer_shell() {
+    use windows::core::w;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, ShowWindow, SW_HIDE};
+
+    unsafe {
+        for class_name in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd"), w!("Progman")] {
+            if let Ok(hwnd) = FindWindowW(class_name, None) {
+                if !hwnd.0.is_null() {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
+            }
+        }
+    }
+
+    // Trim explorer.exe Working Set to reclaim memory while keeping the shell/OEM bridge alive
+    let mut sys = System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    for (pid, proc_info) in sys.processes() {
+        if proc_info.name().to_string_lossy().eq_ignore_ascii_case("explorer.exe") {
+            unsafe {
+                if let Ok(handle) = OpenProcess(
+                    PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SET_QUOTA,
+                    false,
+                    pid.as_u32(),
+                ) {
+                    let _ = EmptyWorkingSet(handle);
+                    let _ = CloseHandle(handle);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn hide_explorer_shell() {}
+
+/// Restores visibility of Windows Taskbar & Desktop windows immediately.
+#[cfg(windows)]
+pub fn show_explorer_shell() {
+    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, ShowWindow, SW_SHOW};
+
+    unsafe {
+        for class_name in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd"), w!("Progman")] {
+            if let Ok(hwnd) = FindWindowW(class_name, None) {
+                if !hwnd.0.is_null() {
+                    let _ = ShowWindow(hwnd, SW_SHOW);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn show_explorer_shell() {}
+
+pub fn set_explorer_mode(state: &AppState, mode: &str) -> Result<ShellStatus, String> {
+    let normalized = if mode == "kill_explorer" {
+        "kill_explorer"
+    } else {
+        "oem_compatible"
+    };
+    {
+        let mut cfg = state
+            .config
+            .lock()
+            .map_err(|_| "No se pudo bloquear la configuración.".to_string())?;
+        cfg.explorer_mode = normalized.to_string();
+    }
+    state.save_config()?;
+    Ok(get_shell_status(state))
+}
+
 pub fn enter_launcher_mode(app: &AppHandle, state: &AppState) -> Result<ShellStatus, String> {
-    stop_explorer_gracefully()?;
+    let mode = state
+        .config
+        .lock()
+        .map(|c| c.explorer_mode.clone())
+        .unwrap_or_else(|_| "oem_compatible".to_string());
+
+    if mode == "kill_explorer" {
+        stop_explorer_gracefully()?;
+        state.set_explorer_suspended(true);
+        EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
+    } else {
+        // Ensure explorer.exe is running so OEM laptop Fn drivers (keyboard backlight, brightness, volume) stay 100% active
+        let _ = start_explorer();
+        hide_explorer_shell();
+        EXPLORER_HIDDEN_GLOBAL.store(true, Ordering::SeqCst);
+        state.set_explorer_suspended(false);
+    }
+
     state.launcher_mode_active.store(true, Ordering::SeqCst);
-    state.set_explorer_suspended(true);
 
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.set_fullscreen(true);
@@ -214,8 +321,10 @@ pub fn enter_launcher_mode(app: &AppHandle, state: &AppState) -> Result<ShellSta
 
 pub fn exit_launcher_mode(app: &AppHandle, state: &AppState) -> Result<ShellStatus, String> {
     let _ = start_explorer();
+    show_explorer_shell();
     state.launcher_mode_active.store(false, Ordering::SeqCst);
     state.set_explorer_suspended(false);
+    EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
     state.ui_unloaded.store(false, Ordering::SeqCst);
 
     // Ensure main window is visible and un-fullscreened
@@ -228,10 +337,12 @@ pub fn exit_launcher_mode(app: &AppHandle, state: &AppState) -> Result<ShellStat
     Ok(get_shell_status(state))
 }
 
-/// Emergency hotkey handler (Ctrl+Alt+Shift+E): always restores explorer.exe and wakes Kerno.
+/// Emergency hotkey handler (Ctrl+Alt+Shift+E): always restores explorer.exe & taskbar and wakes Kerno.
 pub fn emergency_restore_explorer(app: &AppHandle) {
     let _ = start_explorer();
+    show_explorer_shell();
     EXPLORER_SUSPENDED_GLOBAL.store(false, Ordering::SeqCst);
+    EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
     if let Some(state) = app.try_state::<AppState>() {
         state.launcher_mode_active.store(false, Ordering::SeqCst);
         state.ui_unloaded.store(false, Ordering::SeqCst);
@@ -291,13 +402,20 @@ pub fn get_shell_status(state: &AppState) -> ShellStatus {
         .ok()
         .and_then(|g| g.clone());
     let cfg = state.config.lock().ok();
-    let (ui_unload, startup_shell) = cfg
-        .map(|c| (c.unload_ui_in_launcher_mode, c.startup_shell_enabled))
-        .unwrap_or((true, false));
+    let (ui_unload, startup_shell, explorer_mode) = cfg
+        .map(|c| {
+            (
+                c.unload_ui_in_launcher_mode,
+                c.startup_shell_enabled,
+                c.explorer_mode.clone(),
+            )
+        })
+        .unwrap_or_else(|| (true, false, "oem_compatible".to_string()));
 
     ShellStatus {
         launcher_mode_active: state.launcher_mode_active.load(Ordering::SeqCst),
         explorer_running: is_explorer_running(),
+        explorer_mode,
         ui_unload_enabled: ui_unload,
         is_elevated: is_process_elevated(),
         startup_shell_enabled: startup_shell
@@ -612,9 +730,150 @@ pub fn set_system_mute(muted: bool) -> Result<bool, String> {
     Ok(muted)
 }
 
-/// Reads internal laptop screen brightness via WMI WmiMonitorBrightness.
+pub fn step_system_volume(delta: i16) -> Result<(u8, bool), String> {
+    let (current, _muted) = get_audio_state();
+    let next = (current as i16 + delta).clamp(0, 100) as u8;
+    let _ = set_system_mute(false);
+    let applied = set_system_volume(next)?;
+    Ok((applied, false))
+}
+
+pub fn toggle_system_mute() -> Result<(u8, bool), String> {
+    let (current, muted) = get_audio_state();
+    let next_muted = !muted;
+    set_system_mute(next_muted)?;
+    Ok((current, next_muted))
+}
+
+/// Native Win32 \\.\LCD DeviceIoControl brightness query/set (<1 ms latency, zero PowerShell lag).
+#[cfg(windows)]
+mod lcd_ioctl {
+    use windows::core::w;
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    use windows::Win32::System::IO::DeviceIoControl;
+
+    const IOCTL_VIDEO_QUERY_SUPPORTED_BRIGHTNESS: u32 = 0x0023_0494;
+    const IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS: u32 = 0x0023_0498;
+    const IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS: u32 = 0x0023_049C;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct DisplayBrightness {
+        uc_display_policy: u8,
+        uc_ac_brightness: u8,
+        uc_dc_brightness: u8,
+    }
+
+    unsafe fn open_lcd() -> Option<HANDLE> {
+        CreateFileW(
+            w!("\\\\.\\LCD"),
+            (FILE_GENERIC_READ | FILE_GENERIC_WRITE).0,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            None,
+            OPEN_EXISTING,
+            FILE_FLAGS_AND_ATTRIBUTES(0),
+            None,
+        )
+        .ok()
+    }
+
+    pub fn query_brightness() -> Option<u8> {
+        unsafe {
+            let h = open_lcd()?;
+            let mut db = DisplayBrightness::default();
+            let mut bytes_ret = 0u32;
+            let ok = DeviceIoControl(
+                h,
+                IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+                None,
+                0,
+                Some(&mut db as *mut _ as *mut _),
+                std::mem::size_of::<DisplayBrightness>() as u32,
+                Some(&mut bytes_ret),
+                None,
+            )
+            .is_ok();
+            let _ = CloseHandle(h);
+            if ok {
+                let is_ac = crate::core::power::get_battery_info().is_ac_online;
+                let val = if is_ac {
+                    db.uc_ac_brightness
+                } else {
+                    db.uc_dc_brightness
+                };
+                Some(val.min(100))
+            } else {
+                None
+            }
+        }
+    }
+
+    pub fn set_brightness(target: u8) -> Option<u8> {
+        unsafe {
+            let h = open_lcd()?;
+            // Snap to nearest hardware-supported level so panel drivers never reject intermediate values
+            let mut levels = [0u8; 256];
+            let mut len = 0u32;
+            let mut chosen = target.min(100);
+            if DeviceIoControl(
+                h,
+                IOCTL_VIDEO_QUERY_SUPPORTED_BRIGHTNESS,
+                None,
+                0,
+                Some(levels.as_mut_ptr() as *mut _),
+                levels.len() as u32,
+                Some(&mut len),
+                None,
+            )
+            .is_ok()
+                && len > 0
+            {
+                let slice = &levels[..(len as usize).min(256)];
+                if let Some(&nearest) = slice
+                    .iter()
+                    .min_by_key(|&&lvl| (lvl as i16 - chosen as i16).abs())
+                {
+                    chosen = nearest;
+                }
+            }
+
+            let mut db = DisplayBrightness {
+                uc_display_policy: 3, // DISPLAYPOLICY_BOTH (AC & DC)
+                uc_ac_brightness: chosen,
+                uc_dc_brightness: chosen,
+            };
+            let mut bytes_ret = 0u32;
+            let ok = DeviceIoControl(
+                h,
+                IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
+                Some(&mut db as *mut _ as *mut _),
+                std::mem::size_of::<DisplayBrightness>() as u32,
+                None,
+                0,
+                Some(&mut bytes_ret),
+                None,
+            )
+            .is_ok();
+            let _ = CloseHandle(h);
+            if ok {
+                Some(chosen)
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// Reads internal laptop screen brightness (instant Win32 \\.\LCD IOCTL first, WMI fallback).
 #[cfg(windows)]
 fn get_brightness_state() -> (u8, bool) {
+    if let Some(val) = lcd_ioctl::query_brightness() {
+        return (val, true);
+    }
     use std::process::Command;
     let out = Command::new("powershell")
         .args([
@@ -642,8 +901,12 @@ fn get_brightness_state() -> (u8, bool) {
 
 #[cfg(windows)]
 pub fn set_system_brightness(percent: u8) -> Result<u8, String> {
-    use std::process::Command;
     let clamped = percent.min(100);
+    if let Some(applied) = lcd_ioctl::set_brightness(clamped) {
+        return Ok(applied);
+    }
+
+    use std::process::Command;
     let script = format!(
         "(Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods -ErrorAction Stop).WmiSetBrightness(1, {})",
         clamped
@@ -657,13 +920,22 @@ pub fn set_system_brightness(percent: u8) -> Result<u8, String> {
     if output.status.success() {
         Ok(clamped)
     } else {
-        Err("El monitor actual no admite control WMI de brillo.".to_string())
+        Err("El monitor actual no admite control de brillo.".to_string())
     }
 }
 
 #[cfg(not(windows))]
 pub fn set_system_brightness(percent: u8) -> Result<u8, String> {
     Ok(percent.min(100))
+}
+
+pub fn step_system_brightness(delta: i16) -> Result<u8, String> {
+    let (current, supported) = get_brightness_state();
+    if !supported {
+        return Err("Control de brillo no admitido en este monitor.".to_string());
+    }
+    let next = (current as i16 + delta).clamp(0, 100) as u8;
+    set_system_brightness(next)
 }
 
 /// Reads active Wi-Fi SSID and signal strength via `netsh wlan show interfaces` (Spanish + English Windows).
@@ -797,3 +1069,147 @@ pub fn fallback_battery() -> BatteryInfo {
         remaining_minutes: None,
     }
 }
+
+#[cfg(windows)]
+pub fn apply_window_theme(window: &tauri::WebviewWindow, is_dark: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+    if let Ok(hwnd_raw) = window.hwnd() {
+        let hwnd = HWND(hwnd_raw.0);
+        let dark: i32 = if is_dark { 1 } else { 0 };
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &dark as *const _ as *const _,
+                std::mem::size_of::<i32>() as u32,
+            );
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn apply_window_theme(_window: &tauri::WebviewWindow, _is_dark: bool) {}
+
+fn detect_image_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+        "image/png"
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        "image/jpeg"
+    } else if bytes.starts_with(b"RIFF") && bytes.len() > 12 && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if bytes.starts_with(b"BM") {
+        "image/bmp"
+    } else {
+        "image/jpeg"
+    }
+}
+
+pub fn encode_image_as_data_url(path: &Path, max_bytes: usize) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() as usize > max_bytes {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let mime = detect_image_mime(&bytes);
+    let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(format!("data:{mime};base64,{b64}"))
+}
+
+/// Reads the user's current Windows 11 desktop wallpaper from HKCU\Control Panel\Desktop\WallPaper
+/// (or %APPDATA%\Microsoft\Windows\Themes\TranscodedWallpaper as fallback).
+#[cfg(windows)]
+pub fn get_windows_wallpaper() -> WallpaperInfo {
+    use std::path::PathBuf;
+    use std::process::Command;
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
+    // Query registry WallPaper path via PowerShell (clean UTF-8 safe)
+    if let Ok(out) = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "(Get-ItemProperty 'HKCU:\\Control Panel\\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+    {
+        let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if !p.is_empty() {
+            candidates.push(PathBuf::from(p));
+        }
+    }
+
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        candidates.push(
+            PathBuf::from(appdata).join(r"Microsoft\Windows\Themes\TranscodedWallpaper"),
+        );
+    }
+
+    for path in candidates {
+        if let Some(url) = encode_image_as_data_url(&path, 20 * 1024 * 1024) {
+            return WallpaperInfo {
+                data_url: Some(url),
+                source_path: Some(path.to_string_lossy().to_string()),
+            };
+        }
+    }
+
+    WallpaperInfo {
+        data_url: None,
+        source_path: None,
+    }
+}
+
+#[cfg(not(windows))]
+pub fn get_windows_wallpaper() -> WallpaperInfo {
+    WallpaperInfo {
+        data_url: None,
+        source_path: None,
+    }
+}
+
+pub fn load_custom_wallpaper(path: &str) -> Result<WallpaperInfo, String> {
+    let p = Path::new(path);
+    let url = encode_image_as_data_url(p, 24 * 1024 * 1024).ok_or_else(|| {
+        "No se pudo leer la imagen seleccionada (verifica que sea PNG, JPG o WebP menor a 24 MB)."
+            .to_string()
+    })?;
+    Ok(WallpaperInfo {
+        data_url: Some(url),
+        source_path: Some(path.to_string()),
+    })
+}
+
+pub fn get_appearance(state: &AppState) -> AppearanceConfig {
+    state
+        .config
+        .lock()
+        .map(|c| c.appearance.clone())
+        .unwrap_or_default()
+}
+
+pub fn update_appearance(
+    app: &AppHandle,
+    state: &AppState,
+    appearance: AppearanceConfig,
+) -> Result<AppearanceConfig, String> {
+    let is_dark = appearance.theme != "light";
+    {
+        let mut cfg = state
+            .config
+            .lock()
+            .map_err(|_| "No se pudo bloquear la configuración.".to_string())?;
+        cfg.appearance = appearance.clone();
+    }
+    state.save_config()?;
+
+    if let Some(win) = app.get_webview_window("main") {
+        apply_window_theme(&win, is_dark);
+    }
+
+    Ok(appearance)
+}
+

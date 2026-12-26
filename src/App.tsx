@@ -1,24 +1,32 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pin, PinOff, Play, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { listen } from '@tauri-apps/api/event';
 import { AddAppModal } from './components/AddAppModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { SidebarNav } from './components/SidebarNav';
+import { ControlCenter } from './components/ControlCenter';
+import { DesktopWidgets } from './components/DesktopWidgets';
+import { Dock } from './components/Dock';
+import { HardwareOsd } from './components/HardwareOsd';
+import { LaunchpadOverlay } from './components/LaunchpadOverlay';
+import { MenuBar } from './components/MenuBar';
+import { SettingsWindow } from './components/SettingsWindow';
 import { ToastStack } from './components/ToastStack';
-import { TopShellBar } from './components/TopShellBar';
-import { isSimulationMode, kernoApi, setSimulationMode } from './services/api';
+import { isSimulationMode, isTauriRuntime, kernoApi, setSimulationMode } from './services/api';
 import type {
-  ActiveTab,
   AddAppInput,
   AppEntry,
   AppProfile,
+  AppearanceConfig,
   DiskAnalysisResult,
   DuplicateScanResult,
-  PowerProfileConfig,
+  HardwareOsdEvent,
   PowerState,
   RamOverview,
   RamPurgeResult,
   RunningWindow,
   SafetyStatus,
   ServiceItem,
+  SettingsSection,
   ShellStatus,
   SnapshotEntry,
   StartupItem,
@@ -27,24 +35,85 @@ import type {
   SystemControlsState,
   SystemMetrics,
   ToastMessage,
+  WallpaperInfo,
 } from './types/kerno';
 import { formatBytes } from './utils/format';
-import { LauncherView } from './views/LauncherView';
+import { WALLPAPER_URLS } from './constants/wallpapers';
+import { AppearanceView } from './views/AppearanceView';
 import { PowerView } from './views/PowerView';
 import { RamView } from './views/RamView';
 import { SettingsView } from './views/SettingsView';
 import { StorageView } from './views/StorageView';
 
-export const App: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('launcher');
-  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+const DEFAULT_APPEARANCE: AppearanceConfig = {
+  theme: 'dark',
+  wallpaperMode: 'windows',
+  wallpaperPreset: 'bloom-dark',
+  customWallpaperPath: null,
+  wallpaperBlur: 0,
+  showDesktopWidgets: false,
+  dockMagnification: true,
+};
 
-  // Live Core Telemetry & Shell
+const PRESET_URLS = WALLPAPER_URLS;
+
+export const App: React.FC = () => {
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [osdEvent, setOsdEvent] = useState<HardwareOsdEvent | null>(null);
+  const osdTimerRef = useRef<number | null>(null);
+
+  // Desktop UI Overlays (100% empty clean desktop by default!)
+  const [launchpadOpen, setLaunchpadOpen] = useState(false);
+  const [controlCenterOpen, setControlCenterOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('ram');
+
+  // Listen for native Rust hardware Fn key OSD events (Volume / Brightness)
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    let unlistenFn: (() => void) | null = null;
+    void listen<HardwareOsdEvent>('kerno-osd', (event) => {
+      if (!active) return;
+      const payload = event.payload;
+      setOsdEvent(payload);
+      setControls((prev) => {
+        if (!prev) return prev;
+        if (payload.kind === 'volume') {
+          return { ...prev, volumePercent: payload.value, isMuted: payload.muted };
+        }
+        return { ...prev, brightnessPercent: payload.value };
+      });
+      if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
+      osdTimerRef.current = window.setTimeout(() => setOsdEvent(null), 1400);
+    }).then((unlisten) => {
+      if (active) unlistenFn = unlisten;
+      else unlisten();
+    });
+    return () => {
+      active = false;
+      if (unlistenFn) unlistenFn();
+      if (osdTimerRef.current) window.clearTimeout(osdTimerRef.current);
+    };
+  }, []);
+
+  // Native right-click glass context menu for any app (Dock or Launchpad)
+  const [appContextMenu, setAppContextMenu] = useState<{
+    x: number;
+    y: number;
+    app: AppEntry;
+  } | null>(null);
+
+  // Appearance & Wallpapers
+  const [appearance, setAppearance] = useState<AppearanceConfig>(DEFAULT_APPEARANCE);
+  const [windowsWallpaper, setWindowsWallpaper] = useState<WallpaperInfo | null>(null);
+  const [customWallpaperUrl, setCustomWallpaperUrl] = useState<string | null>(null);
+
+  // Core Telemetry & Shell
   const [metrics, setMetrics] = useState<SystemMetrics | null>(null);
   const [controls, setControls] = useState<SystemControlsState | null>(null);
   const [shellStatus, setShellStatus] = useState<ShellStatus | null>(null);
   const [runningWindows, setRunningWindows] = useState<RunningWindow[]>([]);
-  const [busyShell, setBusyShell] = useState(false);
 
   // Apps
   const [apps, setApps] = useState<AppEntry[]>([]);
@@ -81,7 +150,7 @@ export const App: React.FC = () => {
   const [snapshots, setSnapshots] = useState<SnapshotEntry[]>([]);
   const [busySafety, setBusySafety] = useState<string | null>(null);
 
-  // Confirmation modal state
+  // Confirmation modal
   const [confirmState, setConfirmState] = useState<{
     open: boolean;
     title: string;
@@ -99,10 +168,54 @@ export const App: React.FC = () => {
       setToasts((prev) => [...prev.slice(-3), { id, title, description, tone }]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4800);
+      }, 4500);
     },
     [],
   );
+
+  // Apply Dark/Light theme attribute to document root
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', appearance.theme);
+  }, [appearance.theme]);
+
+  // Global keyboard ergonomics: Space opens Launchpad, Esc dismisses overlays back to clean desktop
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if (e.key === 'Escape') {
+        if (appContextMenu) {
+          setAppContextMenu(null);
+        } else if (controlCenterOpen) {
+          setControlCenterOpen(false);
+        } else if (launchpadOpen) {
+          setLaunchpadOpen(false);
+        } else if (settingsOpen) {
+          setSettingsOpen(false);
+        }
+        return;
+      }
+
+      if (e.code === 'Space' && !inInput && !settingsOpen && !appModalOpen && !confirmState) {
+        e.preventDefault();
+        setControlCenterOpen(false);
+        setAppContextMenu(null);
+        setLaunchpadOpen((v) => !v);
+      }
+    };
+
+    const onGlobalClick = () => {
+      if (appContextMenu) setAppContextMenu(null);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('click', onGlobalClick);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('click', onGlobalClick);
+    };
+  }, [appContextMenu, controlCenterOpen, launchpadOpen, settingsOpen, appModalOpen, confirmState]);
 
   const refreshCore = useCallback(async () => {
     try {
@@ -117,7 +230,7 @@ export const App: React.FC = () => {
       setShellStatus(s);
       setRunningWindows(w);
     } catch {
-      // Non-fatal background refresh error
+      // Non-fatal poll
     }
   }, []);
 
@@ -143,10 +256,10 @@ export const App: React.FC = () => {
       setRamOverview(ov);
       setStartupItems(st);
       setServices(svcs);
-    } catch (e) {
-      pushToast('Error leyendo memoria RAM', String(e), 'danger');
+    } catch {
+      // ignore
     }
-  }, [pushToast]);
+  }, []);
 
   const refreshStorage = useCallback(async () => {
     setScanningStorage(true);
@@ -164,10 +277,10 @@ export const App: React.FC = () => {
     try {
       const p = await kernoApi.getPowerState();
       setPowerState(p);
-    } catch (e) {
-      pushToast('Error leyendo estado de energía', String(e), 'danger');
+    } catch {
+      // ignore
     }
-  }, [pushToast]);
+  }, []);
 
   const refreshSafety = useCallback(async () => {
     try {
@@ -179,8 +292,25 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  // Initial load + 3-second lightweight live telemetry poll
+  // Initial load + 3-second lightweight background telemetry
   useEffect(() => {
+    void (async () => {
+      try {
+        const [appCfg, winWall] = await Promise.all([
+          kernoApi.getAppearance(),
+          kernoApi.getWindowsWallpaper(),
+        ]);
+        setAppearance(appCfg);
+        setWindowsWallpaper(winWall);
+        if (appCfg.wallpaperMode === 'custom' && appCfg.customWallpaperPath) {
+          const loaded = await kernoApi.loadCustomWallpaper(appCfg.customWallpaperPath).catch(() => null);
+          if (loaded?.dataUrl) setCustomWallpaperUrl(loaded.dataUrl);
+        }
+      } catch {
+        // fallback defaults
+      }
+    })();
+
     void refreshCore();
     void refreshApps();
     void refreshRam();
@@ -193,78 +323,151 @@ export const App: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [refreshCore, refreshApps, refreshRam, refreshPower, refreshSafety]);
 
-  // Lazy scan storage when entering Storage tab for the first time
+  // Lazy load section data when SettingsWindow opens
   useEffect(() => {
-    if (activeTab === 'storage' && !storageScan && !scanningStorage) {
+    if (!settingsOpen) return;
+    if (settingsSection === 'storage' && !storageScan && !scanningStorage) {
       void refreshStorage();
     }
-    if (activeTab === 'ram') {
-      void refreshRam();
+    if (settingsSection === 'ram') void refreshRam();
+    if (settingsSection === 'power') void refreshPower();
+    if (settingsSection === 'security') void refreshSafety();
+  }, [
+    settingsOpen,
+    settingsSection,
+    storageScan,
+    scanningStorage,
+    refreshStorage,
+    refreshRam,
+    refreshPower,
+    refreshSafety,
+  ]);
+
+  // Resolve active wallpaper URL cleanly
+  const activeWallpaperSrc = useMemo(() => {
+    if (appearance.wallpaperMode === 'custom' && customWallpaperUrl) {
+      return customWallpaperUrl;
     }
-    if (activeTab === 'power') {
-      void refreshPower();
+    if (appearance.wallpaperMode === 'windows' && windowsWallpaper?.dataUrl) {
+      return windowsWallpaper.dataUrl;
     }
-    if (activeTab === 'settings') {
-      void refreshSafety();
-    }
-  }, [activeTab, storageScan, scanningStorage, refreshStorage, refreshRam, refreshPower, refreshSafety]);
+    return PRESET_URLS[appearance.wallpaperPreset] ?? PRESET_URLS['bloom-dark'];
+  }, [appearance, windowsWallpaper, customWallpaperUrl]);
+
+  const pinnedApps = useMemo(() => apps.filter((a) => a.favorite), [apps]);
+
+  const activeContextLabel = useMemo(() => {
+    if (launchpadOpen) return 'Launchpad';
+    if (settingsOpen) return 'Ajustes del Sistema';
+    return 'Escritorio';
+  }, [launchpadOpen, settingsOpen]);
 
   // --- Handlers ---
 
-  const handleToggleLauncherMode = async () => {
+  const handleUpdateAppearance = async (next: AppearanceConfig) => {
+    setAppearance(next);
+    try {
+      await kernoApi.updateAppearance(next);
+    } catch {
+      // Keep local update
+    }
+  };
+
+  const handleToggleThemeQuick = () => {
+    const nextTheme = appearance.theme === 'dark' ? 'light' : 'dark';
+    const nextPreset: AppearanceConfig['wallpaperPreset'] =
+      nextTheme === 'dark'
+        ? appearance.wallpaperPreset.startsWith('waves')
+          ? 'waves-dark'
+          : 'bloom-dark'
+        : appearance.wallpaperPreset.startsWith('waves')
+          ? 'waves-light'
+          : 'bloom-light';
+    void handleUpdateAppearance({
+      ...appearance,
+      theme: nextTheme,
+      wallpaperPreset: nextPreset,
+    });
+  };
+
+  const handlePickCustomWallpaper = async (path: string) => {
+    try {
+      const info = await kernoApi.loadCustomWallpaper(path);
+      if (info.dataUrl) {
+        setCustomWallpaperUrl(info.dataUrl);
+      }
+      await handleUpdateAppearance({
+        ...appearance,
+        wallpaperMode: 'custom',
+        customWallpaperPath: path,
+      });
+      pushToast('Fondo personalizado aplicado', undefined, 'success');
+    } catch (e) {
+      pushToast('Error cargando imagen', String(e), 'danger');
+    }
+  };
+
+  const handleOpenSettings = (section?: SettingsSection) => {
+    if (section) setSettingsSection(section);
+    setLaunchpadOpen(false);
+    setControlCenterOpen(false);
+    setSettingsOpen(true);
+  };
+
+  const handleToggleLauncherMode = () => {
     const inMode = Boolean(shellStatus?.launcherModeActive);
+    const isExtreme = shellStatus?.explorerMode === 'kill_explorer';
     if (!inMode) {
       setConfirmState({
         open: true,
-        title: 'Activar Modo Launcher (suspender explorer.exe)',
-        description:
-          'Kerno cerrará suavemente explorer.exe para liberar memoria y pasar a pantalla completa con su propia barra de controles. Puedes volver en cualquier momento con el botón "Volver a Windows" o el atajo de emergencia Ctrl+Alt+Shift+E.',
+        title: isExtreme
+          ? 'Activar Modo Launcher Extremo (detener explorer.exe)'
+          : 'Activar Modo Launcher (Compatible con teclas Fn OEM)',
+        description: isExtreme
+          ? 'Kerno cerrará explorer.exe para máximo ahorro de RAM y gestionará las teclas de volumen y brillo de pantalla con su motor nativo. Puedes volver en cualquier momento con Ctrl+Alt+Shift+E.'
+          : 'Kerno ocultará la barra de tareas y el escritorio de Windows y recortará la RAM de explorer.exe, manteniendo 100% funcionales las teclas Fn de tu laptop (brillo de teclado, brillo de pantalla y volumen). Puedes volver en cualquier momento con Ctrl+Alt+Shift+E.',
         confirmLabel: 'Activar Modo Launcher',
         onConfirm: async () => {
           setConfirmState(null);
-          setBusyShell(true);
           try {
             const st = await kernoApi.enterLauncherMode();
             setShellStatus(st);
             await refreshCore();
             pushToast(
               'Modo Launcher activado',
-              'explorer.exe suspendido de forma segura. Atajo de emergencia: Ctrl+Alt+Shift+E.',
+              st.explorerMode === 'kill_explorer'
+                ? 'explorer.exe detenido. Motor nativo de teclas Fn de Kerno activo.'
+                : 'Barra de tareas oculta y RAM recortada. Teclas Fn OEM 100% activas.',
               'success',
             );
           } catch (e) {
-            pushToast('No se pudo entrar en Modo Launcher', String(e), 'danger');
-          } finally {
-            setBusyShell(false);
+            pushToast('No se pudo activar Modo Launcher', String(e), 'danger');
           }
         },
       });
       return;
     }
 
-    setBusyShell(true);
-    try {
-      const st = await kernoApi.exitLauncherMode();
-      setShellStatus(st);
-      await refreshCore();
-      pushToast('Escritorio de Windows restaurado', 'explorer.exe volvió a estar activo.', 'success');
-    } catch (e) {
-      pushToast('Error restaurando explorer.exe', String(e), 'danger');
-    } finally {
-      setBusyShell(false);
-    }
+    void (async () => {
+      try {
+        const st = await kernoApi.exitLauncherMode();
+        setShellStatus(st);
+        await refreshCore();
+        pushToast('Escritorio de Windows restaurado', 'explorer.exe volvió a estar activo.', 'success');
+      } catch (e) {
+        pushToast('Error restaurando explorer.exe', String(e), 'danger');
+      }
+    })();
   };
 
   const handlePowerAction = (action: 'exit_to_explorer' | 'suspend' | 'restart' | 'shutdown') => {
     if (action === 'exit_to_explorer') {
-      void (async () => {
-        const msg = await kernoApi.executePowerAction(action);
-        await refreshCore();
+      void kernoApi.executePowerAction(action).then((msg) => {
+        void refreshCore();
         pushToast('Escritorio restaurado', msg, 'success');
-      })();
+      });
       return;
     }
-
     const titles: Record<string, string> = {
       suspend: '¿Suspender la laptop?',
       restart: '¿Reiniciar Windows 11 ahora?',
@@ -273,18 +476,13 @@ export const App: React.FC = () => {
     setConfirmState({
       open: true,
       title: titles[action],
-      description:
-        'Kerno restaurará automáticamente cualquier servicio pausado antes de completar la acción de energía.',
+      description: 'Kerno restaurará automáticamente los servicios pausados antes de continuar.',
       confirmLabel: action === 'suspend' ? 'Suspender' : action === 'restart' ? 'Reiniciar' : 'Apagar',
       danger: action !== 'suspend',
       onConfirm: async () => {
         setConfirmState(null);
-        try {
-          const msg = await kernoApi.executePowerAction(action);
-          pushToast('Acción de energía', msg, 'info');
-        } catch (e) {
-          pushToast('Error de energía', String(e), 'danger');
-        }
+        const msg = await kernoApi.executePowerAction(action);
+        pushToast('Energía', msg, 'info');
       },
     });
   };
@@ -305,12 +503,13 @@ export const App: React.FC = () => {
 
   const handleLaunchApp = async (entry: AppEntry) => {
     setLaunchingId(entry.id);
+    setLaunchpadOpen(false);
     try {
       const res = await kernoApi.launchApp(entry);
       await Promise.all([refreshCore(), refreshApps(), refreshPower(), refreshRam()]);
       const details: string[] = [];
       if (res.ramFreedMb > 0) details.push(`${res.ramFreedMb} MB RAM liberados`);
-      if (res.powerApplied) details.push(`Energía: ${res.powerApplied}`);
+      if (res.powerApplied) details.push(res.powerApplied);
       pushToast(
         `Iniciando ${res.appName}`,
         details.length > 0 ? `${details.join(' · ')}. ${res.message}` : res.message,
@@ -323,76 +522,27 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleToggleFavorite = async (app: AppEntry) => {
+  const handleAppContextMenu = (e: React.MouseEvent, app: AppEntry) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setAppContextMenu({
+      x: Math.min(e.clientX, window.innerWidth - 220),
+      y: Math.min(e.clientY, window.innerHeight - 175),
+      app,
+    });
+  };
+
+  const handleToggleDockPin = async (app: AppEntry) => {
     try {
       await kernoApi.updateAppProfile(app.id, !app.favorite, app.profile);
       await refreshApps();
+      pushToast(
+        app.favorite ? 'Quitado del Dock' : 'Fijado en el Dock',
+        app.name,
+        'info',
+      );
     } catch (e) {
-      pushToast('Error guardando favorito', String(e), 'danger');
-    }
-  };
-
-  const handleAddApp = async (input: AddAppInput) => {
-    try {
-      const created = await kernoApi.addManualApp(input);
-      await refreshApps();
-      pushToast('Aplicación agregada', `${created.name} añadida al Launcher.`, 'success');
-    } catch (e) {
-      pushToast('Error agregando app', String(e), 'danger');
-    }
-  };
-
-  const handleSaveAppProfile = async (appId: string, favorite: boolean, profile: AppProfile) => {
-    try {
-      await kernoApi.updateAppProfile(appId, favorite, profile);
-      await refreshApps();
-      pushToast('Perfil guardado', 'Las reglas de optimización por app se aplicarán al iniciarla.', 'success');
-    } catch (e) {
-      pushToast('Error guardando perfil', String(e), 'danger');
-    }
-  };
-
-  const handleRemoveManualApp = async (appId: string) => {
-    try {
-      await kernoApi.removeManualApp(appId);
-      await refreshApps();
-      pushToast('Aplicación eliminada del Launcher', undefined, 'info');
-    } catch (e) {
-      pushToast('Error eliminando app', String(e), 'danger');
-    }
-  };
-
-  const handleToggleStartup = async (item: StartupItem) => {
-    try {
-      const msg = await kernoApi.toggleStartupItem(item.id, !item.enabled);
-      await Promise.all([refreshRam(), refreshSafety()]);
-      pushToast('Inicio de Windows actualizado', msg, 'success');
-    } catch (e) {
-      pushToast('No se pudo cambiar el elemento de inicio', String(e), 'danger');
-    }
-  };
-
-  const handleToggleService = async (svc: ServiceItem) => {
-    const pause = svc.status === 'En ejecución';
-    setBusyService(svc.name);
-    try {
-      const res = await kernoApi.toggleService(svc.name, pause);
-      await Promise.all([refreshRam(), refreshCore(), refreshSafety()]);
-      pushToast(pause ? 'Servicio pausado' : 'Servicio restaurado', res.message, 'success');
-    } catch (e) {
-      pushToast(`No se pudo modificar ${svc.displayName}`, String(e), 'danger');
-    } finally {
-      setBusyService(null);
-    }
-  };
-
-  const handleRestoreAllServices = async () => {
-    try {
-      const count = await kernoApi.restoreAllServices();
-      await Promise.all([refreshRam(), refreshCore()]);
-      pushToast('Servicios restaurados', `${count} servicios volvieron a su estado activo.`, 'success');
-    } catch (e) {
-      pushToast('Error restaurando servicios', String(e), 'danger');
+      pushToast('Error actualizando Dock', String(e), 'danger');
     }
   };
 
@@ -404,7 +554,7 @@ export const App: React.FC = () => {
       await Promise.all([refreshStorage(), refreshCore()]);
       pushToast(
         'Limpieza Rápida completada',
-        `Se liberaron ${formatBytes(res.totalFreedBytes)} (${res.totalFilesRemoved.toLocaleString('es-ES')} archivos).`,
+        `${formatBytes(res.totalFreedBytes)} liberados (${res.totalFilesRemoved.toLocaleString('es-ES')} archivos).`,
         'success',
       );
     } catch (e) {
@@ -423,7 +573,7 @@ export const App: React.FC = () => {
         await Promise.all([refreshStorage(), refreshCore(), refreshSafety()]);
         pushToast(
           'Limpieza completada',
-          `${formatBytes(res.totalFreedBytes)} liberados${res.restorePointCreated ? ' (con Punto de Restauración previo)' : ''}.`,
+          `${formatBytes(res.totalFreedBytes)} liberados${res.restorePointCreated ? ' (con Punto de Restauración)' : ''}.`,
           'success',
         );
       } catch (e) {
@@ -438,103 +588,17 @@ export const App: React.FC = () => {
         open: true,
         title: 'Confirmar limpieza profunda del sistema',
         description:
-          'Has incluido categorías de sistema de Windows (como Windows Update o WinSxS vía DISM). Todas son seguras y reversibles, pero recomendamos crear un Punto de Restauración previo.',
-        confirmLabel: 'Iniciar limpieza',
-        extraCheckboxLabel: 'Crear Punto de Restauración de Windows antes de limpiar (recomendado)',
+          'Has incluido categorías del sistema (Windows Update / WinSxS vía DISM). Recomendamos crear un Punto de Restauración previo.',
+        confirmLabel: 'Limpiar ahora',
+        extraCheckboxLabel: 'Crear Punto de Restauración de Windows antes de limpiar',
         extraCheckboxChecked: true,
-        onConfirm: (createRp) => {
+        onConfirm: (rp) => {
           setConfirmState(null);
-          void runClean(createRp);
+          void runClean(rp);
         },
       });
     } else {
       void runClean(false);
-    }
-  };
-
-  const handleAnalyzeDisk = async (rootPath: string) => {
-    setAnalyzingDisk(true);
-    try {
-      const res = await kernoApi.analyzeDisk(rootPath);
-      setDiskAnalysis(res);
-    } catch (e) {
-      pushToast('Error analizando disco', String(e), 'danger');
-    } finally {
-      setAnalyzingDisk(false);
-    }
-  };
-
-  const handleScanDuplicates = async (folders: string[], minSizeKb: number) => {
-    setScanningDuplicates(true);
-    try {
-      const res = await kernoApi.scanDuplicates(folders, minSizeKb);
-      setDuplicateResult(res);
-      pushToast(
-        'Escaneo de duplicados listo',
-        `${res.groups.length} grupos encontrados (${formatBytes(res.totalWastedBytes)} recuperables).`,
-        'info',
-      );
-    } catch (e) {
-      pushToast('Error buscando duplicados', String(e), 'danger');
-    } finally {
-      setScanningDuplicates(false);
-    }
-  };
-
-  const handleDeleteDuplicates = async (paths: string[], permanent: boolean) => {
-    const execute = async () => {
-      setDeletingDuplicates(true);
-      try {
-        const res = await kernoApi.deleteDuplicates(paths, permanent);
-        pushToast(
-          res.sentToRecycleBin ? 'Duplicados enviados a la Papelera' : 'Duplicados eliminados',
-          `${res.deletedCount} archivos (${formatBytes(res.freedBytes)}).`,
-          'success',
-        );
-        if (duplicateResult) {
-          await handleScanDuplicates(duplicateResult.scannedFolders, 1024);
-        }
-        await refreshCore();
-      } catch (e) {
-        pushToast('Error eliminando duplicados', String(e), 'danger');
-      } finally {
-        setDeletingDuplicates(false);
-      }
-    };
-
-    if (permanent) {
-      setConfirmState({
-        open: true,
-        title: `¿Eliminar permanentemente ${paths.length} archivos?`,
-        description:
-          'Estos archivos se borrarán directamente sin pasar por la Papelera de reciclaje y no podrán recuperarse.',
-        confirmLabel: 'Eliminar permanentemente',
-        danger: true,
-        onConfirm: () => {
-          setConfirmState(null);
-          void execute();
-        },
-      });
-    } else {
-      void execute();
-    }
-  };
-
-  const handleSavePowerConfig = async (
-    autoSwitch: boolean,
-    acProfile: PowerProfileConfig,
-    batteryProfile: PowerProfileConfig,
-  ) => {
-    setSavingPower(true);
-    try {
-      const st = await kernoApi.updatePowerConfig(autoSwitch, acProfile, batteryProfile);
-      setPowerState(st);
-      await refreshSafety();
-      pushToast('Perfiles de energía guardados', 'Límites de CPU y Turbo Boost aplicados.', 'success');
-    } catch (e) {
-      pushToast('Error aplicando energía', String(e), 'danger');
-    } finally {
-      setSavingPower(false);
     }
   };
 
@@ -543,25 +607,78 @@ export const App: React.FC = () => {
     setPowerState(st);
     await refreshCore();
     pushToast(
-      st.battery.isAcOnline ? 'Cargador conectado (AC)' : 'Desconectado (Batería)',
-      st.autoSwitchEnabled
-        ? `Cambio automático aplicado: ${st.estimatedTempProfile}.`
-        : 'Cambio automático desactivado.',
+      st.battery.isAcOnline ? 'Cargador conectado (AC)' : 'En batería (DC)',
+      st.autoSwitchEnabled ? `Perfil aplicado: ${st.estimatedTempProfile}` : undefined,
       'info',
     );
   };
 
   return (
-    <div className="mica-canvas flex h-screen w-screen flex-col overflow-hidden text-[#f3f4f6]">
-      <TopShellBar
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden">
+      {/* Live Wallpaper Layer */}
+      <div
+        className={`pointer-events-none fixed inset-0 z-0 overflow-hidden transition-colors duration-300 ${
+          appearance.theme === 'light' ? 'bg-[#e3ecf6]' : 'bg-[#10131a]'
+        }`}
+      >
+        <img
+          src={activeWallpaperSrc}
+          alt=""
+          draggable={false}
+          style={{
+            filter: appearance.wallpaperBlur > 0 ? `blur(${appearance.wallpaperBlur}px)` : undefined,
+            transform: appearance.wallpaperBlur > 0 ? 'scale(1.06)' : 'scale(1.005)',
+          }}
+          className="h-full w-full object-cover transition-all duration-500 ease-out"
+        />
+      </div>
+
+      {/* Ultra-slim 32px macOS-style Top Menu Bar */}
+      <MenuBar
+        activeContextLabel={activeContextLabel}
         shellStatus={shellStatus}
         controls={controls}
-        runningWindows={runningWindows}
-        onRefreshWindows={() => void kernoApi.listRunningWindows().then(setRunningWindows)}
-        onFocusWindow={(hwnd) => void kernoApi.focusWindow(hwnd)}
-        onCloseWindow={(hwnd) =>
-          void kernoApi.closeWindow(hwnd).then(() => kernoApi.listRunningWindows().then(setRunningWindows))
-        }
+        controlCenterOpen={controlCenterOpen}
+        onToggleControlCenter={() => setControlCenterOpen((v) => !v)}
+        onOpenSettings={() => handleOpenSettings()}
+        onOpenLaunchpad={() => {
+          setSettingsOpen(false);
+          setControlCenterOpen(false);
+          setLaunchpadOpen(true);
+        }}
+        onToggleLauncherMode={handleToggleLauncherMode}
+        onPowerAction={handlePowerAction}
+      />
+
+      {/* Clean Desktop Surface (100% empty by default!) */}
+      <main
+        onClick={() => {
+          if (controlCenterOpen) setControlCenterOpen(false);
+          if (appContextMenu) setAppContextMenu(null);
+        }}
+        className="relative z-10 flex-1"
+      >
+        {appearance.showDesktopWidgets && !launchpadOpen && !settingsOpen && (
+          <DesktopWidgets
+            metrics={metrics}
+            powerState={powerState}
+            purgingRam={purgingRam}
+            onPurgeRam={handlePurgeRam}
+            onOpenSection={(sec) => handleOpenSettings(sec)}
+          />
+        )}
+      </main>
+
+      {/* macOS/Win11 Floating Control Center */}
+      <ControlCenter
+        open={controlCenterOpen}
+        onClose={() => setControlCenterOpen(false)}
+        controls={controls}
+        metrics={metrics}
+        powerState={powerState}
+        shellStatus={shellStatus}
+        appearance={appearance}
+        purgingRam={purgingRam}
         onVolumeChange={(v) =>
           void kernoApi.setVolume(v).then((val) =>
             setControls((prev) => (prev ? { ...prev, volumePercent: val, isMuted: false } : prev)),
@@ -578,208 +695,412 @@ export const App: React.FC = () => {
             setControls((prev) => (prev ? { ...prev, brightnessPercent: val } : prev)),
           )
         }
-        onPowerAction={handlePowerAction}
+        onToggleTheme={handleToggleThemeQuick}
+        onToggleLauncherMode={handleToggleLauncherMode}
+        onPurgeRam={handlePurgeRam}
+        onOpenSettingsSection={(sec) => handleOpenSettings(sec)}
         onSimulateChargerToggle={handleSimulateChargerToggle}
       />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <SidebarNav
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          shellStatus={shellStatus}
-          metrics={metrics}
-          busyShell={busyShell}
-          onToggleLauncherMode={handleToggleLauncherMode}
-          onQuickPurgeRam={handlePurgeRam}
-          purgingRam={purgingRam}
-        />
+      {/* Full-Screen macOS Launchpad Overlay */}
+      <LaunchpadOverlay
+        open={launchpadOpen}
+        apps={apps}
+        loading={loadingApps}
+        launchingId={launchingId}
+        onClose={() => setLaunchpadOpen(false)}
+        onRefresh={refreshApps}
+        onLaunch={handleLaunchApp}
+        onAppContextMenu={handleAppContextMenu}
+        onOpenAddModal={() => {
+          setEditingApp(null);
+          setAppModalOpen(true);
+        }}
+      />
 
-        <main className="flex-1 overflow-y-auto px-6 py-5 lg:px-8 lg:py-6">
-          <div className="mx-auto max-w-6xl pb-6">
-            {activeTab === 'launcher' && (
-              <LauncherView
-                apps={apps}
-                loading={loadingApps}
-                launchingId={launchingId}
-                shellStatus={shellStatus}
-                onRefresh={refreshApps}
-                onLaunch={handleLaunchApp}
-                onToggleFavorite={handleToggleFavorite}
-                onEditProfile={(app) => {
-                  setEditingApp(app);
-                  setAppModalOpen(true);
-                }}
-                onOpenAddModal={() => {
-                  setEditingApp(null);
-                  setAppModalOpen(true);
-                }}
-              />
-            )}
+      {/* Floating macOS System Settings / Windows 11 Optimizer Window */}
+      <SettingsWindow
+        open={settingsOpen}
+        activeSection={settingsSection}
+        onSelectSection={setSettingsSection}
+        onClose={() => setSettingsOpen(false)}
+      >
+        {settingsSection === 'ram' && (
+          <RamView
+            overview={ramOverview}
+            lastPurge={lastRamPurge}
+            purging={purgingRam}
+            startupItems={startupItems}
+            services={services}
+            busyService={busyService}
+            onPurgeRam={handlePurgeRam}
+            onToggleStartup={async (item) => {
+              try {
+                const msg = await kernoApi.toggleStartupItem(item.id, !item.enabled);
+                await Promise.all([refreshRam(), refreshSafety()]);
+                pushToast('Inicio actualizado', msg, 'success');
+              } catch (e) {
+                pushToast('Error cambiando inicio', String(e), 'danger');
+              }
+            }}
+            onToggleService={async (svc) => {
+              const pause = svc.status === 'En ejecución';
+              setBusyService(svc.name);
+              try {
+                const res = await kernoApi.toggleService(svc.name, pause);
+                await Promise.all([refreshRam(), refreshCore(), refreshSafety()]);
+                pushToast(pause ? 'Servicio pausado' : 'Servicio restaurado', res.message, 'success');
+              } catch (e) {
+                pushToast(`Error en ${svc.displayName}`, String(e), 'danger');
+              } finally {
+                setBusyService(null);
+              }
+            }}
+            onRestoreAllServices={async () => {
+              const count = await kernoApi.restoreAllServices();
+              await Promise.all([refreshRam(), refreshCore()]);
+              pushToast('Servicios restaurados', `${count} servicios activos nuevamente.`, 'success');
+            }}
+          />
+        )}
 
-            {activeTab === 'ram' && (
-              <RamView
-                overview={ramOverview}
-                lastPurge={lastRamPurge}
-                purging={purgingRam}
-                startupItems={startupItems}
-                services={services}
-                busyService={busyService}
-                onPurgeRam={handlePurgeRam}
-                onToggleStartup={handleToggleStartup}
-                onToggleService={handleToggleService}
-                onRestoreAllServices={handleRestoreAllServices}
-              />
-            )}
-
-            {activeTab === 'storage' && (
-              <StorageView
-                scanResult={storageScan}
-                scanning={scanningStorage}
-                cleaning={cleaningStorage}
-                lastClean={lastStorageClean}
-                diskAnalysis={diskAnalysis}
-                analyzingDisk={analyzingDisk}
-                duplicateResult={duplicateResult}
-                scanningDuplicates={scanningDuplicates}
-                deletingDuplicates={deletingDuplicates}
-                onRescanStorage={refreshStorage}
-                onRunQuickClean={handleQuickClean}
-                onUpdateQuickPreset={(ids) =>
-                  void kernoApi.updateQuickCleanPreset(ids).then(() => refreshStorage())
+        {settingsSection === 'storage' && (
+          <StorageView
+            scanResult={storageScan}
+            scanning={scanningStorage}
+            cleaning={cleaningStorage}
+            lastClean={lastStorageClean}
+            diskAnalysis={diskAnalysis}
+            analyzingDisk={analyzingDisk}
+            duplicateResult={duplicateResult}
+            scanningDuplicates={scanningDuplicates}
+            deletingDuplicates={deletingDuplicates}
+            onRescanStorage={refreshStorage}
+            onRunQuickClean={handleQuickClean}
+            onUpdateQuickPreset={(ids) =>
+              void kernoApi.updateQuickCleanPreset(ids).then(() => refreshStorage())
+            }
+            onCleanSelected={handleCleanSelected}
+            onAnalyzeDisk={async (rootPath) => {
+              setAnalyzingDisk(true);
+              try {
+                setDiskAnalysis(await kernoApi.analyzeDisk(rootPath));
+              } catch (e) {
+                pushToast('Error analizando disco', String(e), 'danger');
+              } finally {
+                setAnalyzingDisk(false);
+              }
+            }}
+            onScanDuplicates={async (folders, minSizeKb) => {
+              setScanningDuplicates(true);
+              try {
+                const res = await kernoApi.scanDuplicates(folders, minSizeKb);
+                setDuplicateResult(res);
+                pushToast(
+                  'Duplicados encontrados',
+                  `${res.groups.length} grupos (${formatBytes(res.totalWastedBytes)} recuperables).`,
+                  'info',
+                );
+              } catch (e) {
+                pushToast('Error buscando duplicados', String(e), 'danger');
+              } finally {
+                setScanningDuplicates(false);
+              }
+            }}
+            onDeleteDuplicates={async (paths, permanent) => {
+              setDeletingDuplicates(true);
+              try {
+                const res = await kernoApi.deleteDuplicates(paths, permanent);
+                pushToast(
+                  res.sentToRecycleBin ? 'Enviados a la Papelera' : 'Duplicados eliminados',
+                  `${res.deletedCount} archivos (${formatBytes(res.freedBytes)}).`,
+                  'success',
+                );
+                if (duplicateResult) {
+                  setDuplicateResult(await kernoApi.scanDuplicates(duplicateResult.scannedFolders, 1024));
                 }
-                onCleanSelected={handleCleanSelected}
-                onAnalyzeDisk={handleAnalyzeDisk}
-                onScanDuplicates={handleScanDuplicates}
-                onDeleteDuplicates={handleDeleteDuplicates}
-              />
-            )}
+                await refreshCore();
+              } finally {
+                setDeletingDuplicates(false);
+              }
+            }}
+          />
+        )}
 
-            {activeTab === 'power' && (
-              <PowerView
-                powerState={powerState}
-                saving={savingPower}
-                onSaveConfig={handleSavePowerConfig}
-                onActivateProfile={(id) =>
-                  void kernoApi.activatePowerProfile(id).then((st) => {
-                    setPowerState(st);
-                    pushToast('Perfil de energía activado', st.estimatedTempProfile, 'success');
-                  })
-                }
-                onClearOverride={() =>
-                  void kernoApi.clearPowerOverride().then((st) => {
-                    setPowerState(st);
-                    pushToast('Sobrescritura desactivada', 'Modo automático AC/Batería restaurado.', 'info');
-                  })
-                }
-                onSimulateChargerToggle={handleSimulateChargerToggle}
-              />
-            )}
+        {settingsSection === 'power' && (
+          <PowerView
+            powerState={powerState}
+            saving={savingPower}
+            onSaveConfig={async (autoSwitch, acProfile, batteryProfile) => {
+              setSavingPower(true);
+              try {
+                setPowerState(await kernoApi.updatePowerConfig(autoSwitch, acProfile, batteryProfile));
+                await refreshSafety();
+                pushToast('Perfiles de energía guardados', 'CPU y Turbo Boost aplicados.', 'success');
+              } catch (e) {
+                pushToast('Error guardando energía', String(e), 'danger');
+              } finally {
+                setSavingPower(false);
+              }
+            }}
+            onActivateProfile={(id) =>
+              void kernoApi.activatePowerProfile(id).then((st) => {
+                setPowerState(st);
+                pushToast('Perfil activado', st.estimatedTempProfile, 'success');
+              })
+            }
+            onClearOverride={() =>
+              void kernoApi.clearPowerOverride().then((st) => {
+                setPowerState(st);
+                pushToast('Modo automático AC/Batería restaurado', undefined, 'info');
+              })
+            }
+            onSimulateChargerToggle={handleSimulateChargerToggle}
+          />
+        )}
 
-            {activeTab === 'settings' && (
-              <SettingsView
-                shellStatus={shellStatus}
-                safetyStatus={safetyStatus}
-                snapshots={snapshots}
-                busyAction={busySafety}
-                onToggleStartupShell={async (enabled) => {
-                  setBusySafety('startup_shell');
-                  try {
-                    const msg = await kernoApi.setStartupShell(enabled);
-                    await Promise.all([refreshCore(), refreshSafety()]);
-                    pushToast('Arranque en Modo Launcher', msg, 'success');
-                  } catch (e) {
-                    pushToast('Error configurando arranque', String(e), 'danger');
-                  } finally {
-                    setBusySafety(null);
-                  }
-                }}
-                onToggleUiUnload={async (enabled) => {
-                  try {
-                    await kernoApi.setUiUnloadEnabled(enabled);
-                    await refreshCore();
-                    pushToast(
-                      'Descarga de WebView2 actualizada',
-                      enabled ? 'WebView2 se descargará (~5 MB RAM) al abrir apps.' : 'La interfaz permanecerá residente.',
-                      'info',
-                    );
-                  } catch (e) {
-                    pushToast('Error guardando preferencia', String(e), 'danger');
-                  }
-                }}
-                onInstallElevatedTask={async () => {
-                  setBusySafety('elevated_task');
-                  try {
-                    const msg = await kernoApi.installElevatedTask();
-                    await Promise.all([refreshCore(), refreshSafety()]);
-                    pushToast('Elevación silenciosa lista', msg, 'success');
-                  } catch (e) {
-                    pushToast('Error instalando tarea elevada', String(e), 'danger');
-                  } finally {
-                    setBusySafety(null);
-                  }
-                }}
-                onCreateRestorePoint={async () => {
-                  setBusySafety('restore_point');
-                  try {
-                    const msg = await kernoApi.createRestorePoint();
-                    await refreshSafety();
-                    pushToast('Punto de Restauración', msg, 'success');
-                  } catch (e) {
-                    pushToast('No se pudo crear el Punto de Restauración', String(e), 'danger');
-                  } finally {
-                    setBusySafety(null);
-                  }
-                }}
-                onCreateSnapshot={async () => {
-                  setBusySafety('create_snapshot');
-                  try {
-                    const snap = await kernoApi.createSnapshot();
-                    await refreshSafety();
-                    pushToast('Snapshot JSON creado', snap.label, 'success');
-                  } catch (e) {
-                    pushToast('Error creando snapshot', String(e), 'danger');
-                  } finally {
-                    setBusySafety(null);
-                  }
-                }}
-                onRestoreSnapshot={async (id) => {
-                  setBusySafety(id);
-                  try {
-                    const msg = await kernoApi.restoreSnapshot(id);
-                    await Promise.all([refreshRam(), refreshPower(), refreshSafety(), refreshCore()]);
-                    pushToast('Snapshot restaurado', msg, 'success');
-                  } catch (e) {
-                    pushToast('Error restaurando snapshot', String(e), 'danger');
-                  } finally {
-                    setBusySafety(null);
-                  }
-                }}
-                onToggleSimulationMode={() => {
-                  const next = setSimulationMode(!isSimulationMode());
-                  void refreshCore();
-                  void refreshApps();
-                  void refreshRam();
-                  void refreshPower();
-                  void refreshSafety();
-                  pushToast(
-                    next ? 'Modo simulación activado' : 'Modo nativo de Windows activado',
-                    undefined,
-                    'info',
-                  );
-                }}
-              />
-            )}
+        {settingsSection === 'appearance' && (
+          <AppearanceView
+            appearance={appearance}
+            windowsWallpaper={windowsWallpaper}
+            onUpdate={handleUpdateAppearance}
+            onPickCustomWallpaper={handlePickCustomWallpaper}
+          />
+        )}
+
+        {settingsSection === 'security' && (
+          <SettingsView
+            shellStatus={shellStatus}
+            safetyStatus={safetyStatus}
+            snapshots={snapshots}
+            busyAction={busySafety}
+            onToggleStartupShell={async (enabled) => {
+              setBusySafety('startup_shell');
+              try {
+                const msg = await kernoApi.setStartupShell(enabled);
+                await Promise.all([refreshCore(), refreshSafety()]);
+                pushToast('Arranque en Modo Launcher', msg, 'success');
+              } catch (e) {
+                pushToast('Error configurando arranque', String(e), 'danger');
+              } finally {
+                setBusySafety(null);
+              }
+            }}
+            onToggleUiUnload={async (enabled) => {
+              await kernoApi.setUiUnloadEnabled(enabled);
+              await refreshCore();
+              pushToast(
+                'WebView2 actualizado',
+                enabled ? 'Se descargará (~5 MB RAM) al abrir apps.' : 'Interfaz siempre residente.',
+                'info',
+              );
+            }}
+            onChangeExplorerMode={async (mode) => {
+              try {
+                const st = await kernoApi.setExplorerMode(mode);
+                setShellStatus(st);
+                pushToast(
+                  'Modo Launcher actualizado',
+                  mode === 'oem_compatible'
+                    ? 'Compatible OEM: mantiene 100% activas las teclas Fn y el brillo de teclado.'
+                    : 'Modo Extremo: detiene explorer.exe y activa el motor nativo Fn de Kerno.',
+                  'success',
+                );
+              } catch (e) {
+                pushToast('Error guardando modo de escritorio', String(e), 'danger');
+              }
+            }}
+            onInstallElevatedTask={async () => {
+              setBusySafety('elevated_task');
+              try {
+                const msg = await kernoApi.installElevatedTask();
+                await Promise.all([refreshCore(), refreshSafety()]);
+                pushToast('Elevación silenciosa lista', msg, 'success');
+              } catch (e) {
+                pushToast('Error instalando tarea elevada', String(e), 'danger');
+              } finally {
+                setBusySafety(null);
+              }
+            }}
+            onCreateRestorePoint={async () => {
+              setBusySafety('restore_point');
+              try {
+                const msg = await kernoApi.createRestorePoint();
+                await refreshSafety();
+                pushToast('Punto de Restauración', msg, 'success');
+              } catch (e) {
+                pushToast('No se pudo crear el Punto de Restauración', String(e), 'danger');
+              } finally {
+                setBusySafety(null);
+              }
+            }}
+            onCreateSnapshot={async () => {
+              setBusySafety('create_snapshot');
+              try {
+                const snap = await kernoApi.createSnapshot();
+                await refreshSafety();
+                pushToast('Snapshot JSON creado', snap.label, 'success');
+              } finally {
+                setBusySafety(null);
+              }
+            }}
+            onRestoreSnapshot={async (id) => {
+              setBusySafety(id);
+              try {
+                const msg = await kernoApi.restoreSnapshot(id);
+                await Promise.all([refreshRam(), refreshPower(), refreshSafety(), refreshCore()]);
+                pushToast('Snapshot restaurado', msg, 'success');
+              } finally {
+                setBusySafety(null);
+              }
+            }}
+            onToggleSimulationMode={() => {
+              const next = setSimulationMode(!isSimulationMode());
+              void refreshCore();
+              void refreshApps();
+              void refreshRam();
+              void refreshPower();
+              void refreshSafety();
+              pushToast(next ? 'Modo simulación activado' : 'Modo nativo Windows activado', undefined, 'info');
+            }}
+          />
+        )}
+      </SettingsWindow>
+
+      {/* Floating macOS Liquid Glass Dock */}
+      <Dock
+        pinnedApps={pinnedApps}
+        runningWindows={runningWindows}
+        shellStatus={shellStatus}
+        launchpadOpen={launchpadOpen}
+        settingsOpen={settingsOpen}
+        magnificationEnabled={appearance.dockMagnification}
+        cleaningStorage={cleaningStorage}
+        onToggleLaunchpad={() => {
+          setControlCenterOpen(false);
+          setSettingsOpen(false);
+          setLaunchpadOpen((v) => !v);
+        }}
+        onLaunchApp={handleLaunchApp}
+        onAppContextMenu={handleAppContextMenu}
+        onFocusWindow={(hwnd) => void kernoApi.focusWindow(hwnd)}
+        onCloseWindow={(hwnd) =>
+          void kernoApi.closeWindow(hwnd).then(() => kernoApi.listRunningWindows().then(setRunningWindows))
+        }
+        onOpenSettings={(sec) => {
+          if (settingsOpen && !sec) {
+            setSettingsOpen(false);
+          } else {
+            handleOpenSettings(sec);
+          }
+        }}
+        onQuickClean={handleQuickClean}
+        onToggleLauncherMode={handleToggleLauncherMode}
+      />
+
+      {/* Native Right-Click Glass Context Menu for Apps (Dock & Launchpad) */}
+      {appContextMenu && (
+        <div
+          id="menu-app-context"
+          style={{ left: appContextMenu.x, top: appContextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+          className="os-popover animate-os-pop fixed z-50 w-52 rounded-xl p-1.5 text-[12.5px] select-none"
+        >
+          <div className="truncate px-2.5 py-1 text-[11px] font-semibold text-[var(--os-text-muted)]">
+            {appContextMenu.app.name}
           </div>
-        </main>
-      </div>
 
+          <button
+            type="button"
+            onClick={() => {
+              const target = appContextMenu.app;
+              setAppContextMenu(null);
+              void handleLaunchApp(target);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--os-accent)] hover:text-white transition-colors"
+          >
+            <Play className="h-3.5 w-3.5" />
+            <span>Abrir</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const target = appContextMenu.app;
+              setAppContextMenu(null);
+              void handleToggleDockPin(target);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--os-accent)] hover:text-white transition-colors"
+          >
+            {appContextMenu.app.favorite ? (
+              <>
+                <PinOff className="h-3.5 w-3.5" />
+                <span>Quitar del Dock</span>
+              </>
+            ) : (
+              <>
+                <Pin className="h-3.5 w-3.5" />
+                <span>Fijar en el Dock</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const target = appContextMenu.app;
+              setAppContextMenu(null);
+              setEditingApp(target);
+              setAppModalOpen(true);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--os-accent)] hover:text-white transition-colors"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>Perfil Turbo / RAM...</span>
+          </button>
+
+          {appContextMenu.app.source === 'manual' && (
+            <>
+              <div className="my-1 h-px bg-[var(--os-divider)]" />
+              <button
+                type="button"
+                onClick={async () => {
+                  const id = appContextMenu.app.id;
+                  setAppContextMenu(null);
+                  await kernoApi.removeManualApp(id);
+                  await refreshApps();
+                  pushToast('Aplicación eliminada', undefined, 'info');
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[var(--os-danger)] hover:bg-[var(--os-danger)] hover:text-white transition-colors"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Eliminar</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* Add App / Edit App Profile Modal */}
       <AddAppModal
         open={appModalOpen}
         editingApp={editingApp}
         onClose={() => setAppModalOpen(false)}
-        onAddApp={handleAddApp}
-        onSaveProfile={handleSaveAppProfile}
-        onDeleteManual={handleRemoveManualApp}
+        onAddApp={async (input: AddAppInput) => {
+          const created = await kernoApi.addManualApp(input);
+          await refreshApps();
+          pushToast('Aplicación agregada', `${created.name} lista en el Launchpad.`, 'success');
+        }}
+        onSaveProfile={async (appId: string, favorite: boolean, profile: AppProfile) => {
+          await kernoApi.updateAppProfile(appId, favorite, profile);
+          await refreshApps();
+          pushToast('Perfil guardado', 'Optimización aplicada para esta aplicación.', 'success');
+        }}
+        onDeleteManual={async (appId: string) => {
+          await kernoApi.removeManualApp(appId);
+          await refreshApps();
+          pushToast('Aplicación eliminada', undefined, 'info');
+        }}
       />
 
       {confirmState && (
@@ -799,8 +1120,14 @@ export const App: React.FC = () => {
         />
       )}
 
-      <ToastStack toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
+      <HardwareOsd event={osdEvent} />
+
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
     </div>
   );
 };
+
 export default App;

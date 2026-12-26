@@ -2,6 +2,7 @@ import type {
   AddAppInput,
   AppEntry,
   AppProfile,
+  AppearanceConfig,
   DiskAnalysisResult,
   DuplicateDeleteResult,
   DuplicateGroup,
@@ -23,6 +24,7 @@ import type {
   StorageScanResult,
   SystemControlsState,
   SystemMetrics,
+  WallpaperInfo,
 } from '../types/kerno';
 
 const GB = 1024 * 1024 * 1024;
@@ -596,10 +598,13 @@ class MockKernoEngine {
     return this.brightnessPercent;
   }
 
+  private explorerMode: 'oem_compatible' | 'kill_explorer' = 'oem_compatible';
+
   async getShellStatus(): Promise<ShellStatus> {
     return {
       launcherModeActive: this.launcherModeActive,
       explorerRunning: this.explorerRunning,
+      explorerMode: this.explorerMode,
       uiUnloadEnabled: this.uiUnloadEnabled,
       isElevated: this.isElevated,
       startupShellEnabled: this.startupShellEnabled,
@@ -610,11 +615,16 @@ class MockKernoEngine {
     };
   }
 
+  async setExplorerMode(mode: 'oem_compatible' | 'kill_explorer'): Promise<ShellStatus> {
+    this.explorerMode = mode;
+    return this.getShellStatus();
+  }
+
   async enterLauncherMode(): Promise<ShellStatus> {
     await delay(260);
     this.launcherModeActive = true;
-    this.explorerRunning = false;
-    this.ramUsedMb = Math.max(2400, this.ramUsedMb - 420);
+    this.explorerRunning = this.explorerMode === 'oem_compatible';
+    this.ramUsedMb = Math.max(2400, this.ramUsedMb - (this.explorerMode === 'kill_explorer' ? 420 : 210));
     return this.getShellStatus();
   }
 
@@ -1156,6 +1166,38 @@ class MockKernoEngine {
     if (!snap) throw new Error('Snapshot no encontrado.');
     await this.restoreAllServices();
     return `Snapshot "${snap.label}" restaurado en 1 clic.`;
+  }
+  private appearance: AppearanceConfig = {
+    theme: 'dark',
+    wallpaperMode: 'preset',
+    wallpaperPreset: 'bloom-dark',
+    customWallpaperPath: null,
+    wallpaperBlur: 0,
+    showDesktopWidgets: false,
+    dockMagnification: true,
+  };
+
+  async getAppearance(): Promise<AppearanceConfig> {
+    return { ...this.appearance };
+  }
+
+  async updateAppearance(next: AppearanceConfig): Promise<AppearanceConfig> {
+    this.appearance = { ...next };
+    return { ...this.appearance };
+  }
+
+  async getWindowsWallpaper(): Promise<WallpaperInfo> {
+    return {
+      dataUrl: null,
+      sourcePath: 'C:\\Windows\\Web\\Wallpaper\\Windows\\img19.jpg',
+    };
+  }
+
+  async loadCustomWallpaper(path: string): Promise<WallpaperInfo> {
+    return {
+      dataUrl: null,
+      sourcePath: path,
+    };
   }
 }
 
