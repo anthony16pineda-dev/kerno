@@ -126,20 +126,26 @@ pub fn is_explorer_running() -> bool {
     true
 }
 
-/// Gracefully shuts down explorer.exe via WM_USER + 436 (the official "Exit Explorer" message).
-/// Because Explorer exits cleanly with code 0, Winlogon does NOT auto-restart it and
-/// AutoRestartShell stays intact (so reboots/crashes always recover safely).
+/// Stops explorer.exe reliably on Windows 11 (22H2/23H2/24H2+) without modifying AutoRestartShell:
+/// 1. Tries the graceful Shell_TrayWnd WM_USER + 436 message first.
+/// 2. If Explorer ignores it (common on Windows 11 XAML taskbar or with open Explorer windows),
+///    terminates each explorer.exe process with exit code 0 (`TerminateProcess(h, 0)`) so Winlogon
+///    treats it as a clean intentional exit and does NOT auto-restart it.
+/// 3. Falls back to `taskkill /F /IM explorer.exe` if any handle cannot be opened directly.
 #[cfg(windows)]
 pub fn stop_explorer_gracefully() -> Result<(), String> {
+    use std::process::Command;
     use std::time::{Duration, Instant};
     use windows::core::w;
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::Foundation::{CloseHandle, LPARAM, WPARAM};
+    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
     use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_USER};
 
     if !is_explorer_running() {
         return Ok(());
     }
 
+    // Stage 1: Graceful Exit Explorer message
     unsafe {
         if let Ok(tray_hwnd) = FindWindowW(w!("Shell_TrayWnd"), None) {
             if !tray_hwnd.0.is_null() {
@@ -148,17 +154,52 @@ pub fn stop_explorer_gracefully() -> Result<(), String> {
         }
     }
 
-    let deadline = Instant::now() + Duration::from_millis(2500);
-    while Instant::now() < deadline {
+    let deadline_graceful = Instant::now() + Duration::from_millis(1200);
+    while Instant::now() < deadline_graceful {
         if !is_explorer_running() {
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(120));
+        std::thread::sleep(Duration::from_millis(100));
     }
+
+    // Stage 2: Clean exit-code 0 termination of all explorer.exe PIDs (Winlogon won't auto-restart exit code 0)
+    let mut sys = System::new();
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let pids: Vec<u32> = sys
+        .processes()
+        .iter()
+        .filter(|(_, p)| p.name().to_string_lossy().eq_ignore_ascii_case("explorer.exe"))
+        .map(|(pid, _)| pid.as_u32())
+        .collect();
+
+    for pid in pids {
+        unsafe {
+            if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) {
+                let _ = TerminateProcess(handle, 0);
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+
+    let deadline_term = Instant::now() + Duration::from_millis(900);
+    while Instant::now() < deadline_term {
+        if !is_explorer_running() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+
+    // Stage 3: Standard taskkill fallback
+    let _ = Command::new("taskkill")
+        .args(["/F", "/IM", "explorer.exe"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    std::thread::sleep(Duration::from_millis(350));
 
     if is_explorer_running() {
         return Err(
-            "explorer.exe no respondió al cierre suave. Puedes intentarlo de nuevo o seguir usando Kerno sin detener el escritorio."
+            "Windows reinició explorer.exe automáticamente; Kerno activó el modo compatible ocultando la barra de tareas."
                 .to_string(),
         );
     }
@@ -208,28 +249,48 @@ pub fn start_explorer() -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
+fn set_explorer_windows_visible(show: bool) {
+    use windows::core::w;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, FindWindowW, ShowWindow, SW_HIDE, SW_SHOW,
+    };
+
+    let cmd = if show { SW_SHOW } else { SW_HIDE };
+
+    unsafe {
+        for class_name in [w!("Shell_TrayWnd"), w!("Progman")] {
+            if let Ok(hwnd) = FindWindowW(class_name, None) {
+                if !hwnd.0.is_null() {
+                    let _ = ShowWindow(hwnd, cmd);
+                }
+            }
+        }
+        // Hide/show every secondary monitor taskbar if present
+        let mut prev = HWND::default();
+        while let Ok(sec) = FindWindowExW(None, prev, w!("Shell_SecondaryTrayWnd"), None) {
+            if sec.0.is_null() {
+                break;
+            }
+            let _ = ShowWindow(sec, cmd);
+            prev = sec;
+        }
+    }
+}
+
 /// Hides Windows Taskbar & Desktop windows without terminating explorer.exe,
 /// and trims explorer.exe Working Set so RAM stays minimal while keeping 100% of
 /// laptop OEM hardware Fn keys (keyboard backlight, brightness, volume, fan keys) working natively.
 #[cfg(windows)]
 pub fn hide_explorer_shell() {
-    use windows::core::w;
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::ProcessStatus::EmptyWorkingSet;
     use windows::Win32::System::Threading::{
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
     };
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, ShowWindow, SW_HIDE};
 
-    unsafe {
-        for class_name in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd"), w!("Progman")] {
-            if let Ok(hwnd) = FindWindowW(class_name, None) {
-                if !hwnd.0.is_null() {
-                    let _ = ShowWindow(hwnd, SW_HIDE);
-                }
-            }
-        }
-    }
+    set_explorer_windows_visible(false);
 
     // Trim explorer.exe Working Set to reclaim memory while keeping the shell/OEM bridge alive
     let mut sys = System::new();
@@ -256,18 +317,7 @@ pub fn hide_explorer_shell() {}
 /// Restores visibility of Windows Taskbar & Desktop windows immediately.
 #[cfg(windows)]
 pub fn show_explorer_shell() {
-    use windows::core::w;
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, ShowWindow, SW_SHOW};
-
-    unsafe {
-        for class_name in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd"), w!("Progman")] {
-            if let Ok(hwnd) = FindWindowW(class_name, None) {
-                if !hwnd.0.is_null() {
-                    let _ = ShowWindow(hwnd, SW_SHOW);
-                }
-            }
-        }
-    }
+    set_explorer_windows_visible(true);
 }
 
 #[cfg(not(windows))]
@@ -298,9 +348,16 @@ pub fn enter_launcher_mode(app: &AppHandle, state: &AppState) -> Result<ShellSta
         .unwrap_or_else(|_| "oem_compatible".to_string());
 
     if mode == "kill_explorer" {
-        stop_explorer_gracefully()?;
-        state.set_explorer_suspended(true);
-        EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
+        if stop_explorer_gracefully().is_ok() {
+            state.set_explorer_suspended(true);
+            EXPLORER_HIDDEN_GLOBAL.store(false, Ordering::SeqCst);
+        } else {
+            // If Windows or a third-party shell manager forcibly respawned explorer.exe,
+            // fall back cleanly to hiding the taskbar and trimming Explorer's RAM.
+            hide_explorer_shell();
+            EXPLORER_HIDDEN_GLOBAL.store(true, Ordering::SeqCst);
+            state.set_explorer_suspended(false);
+        }
     } else {
         // Ensure explorer.exe is running so OEM laptop Fn drivers (keyboard backlight, brightness, volume) stay 100% active
         let _ = start_explorer();
