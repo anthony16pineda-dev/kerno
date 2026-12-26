@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --kerno-canvas: #141518;
+    --kerno-mica: #1b1d21;
+    --kerno-surface: #22252b;
+    --kerno-surface-hover: #292d34;
+    --kerno-surface-elevated: #2c3038;
+    --kerno-border: rgba(255, 255, 255, 0.075);
+    --kerno-border-strong: rgba(255, 255, 255, 0.13);
+    --kerno-text: #f3f4f6;
+    --kerno-text-secondary: #a1a7b3;
+    --kerno-text-muted: #717784;
+    --kerno-accent: #60cdff;
+    --kerno-accent-solid: #0078d4;
+    --kerno-accent-solid-hover: #1a88dc;
+    --kerno-success: #4cc38a;
+    --kerno-warning: #f0b443;
+    --kerno-danger: #f06a78;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-family: "Segoe UI Variable", "Segoe UI", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--kerno-canvas);
+    color: var(--kerno-text);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Authentic Windows 11 Mica ambient depth without grid clutter */
+.mica-canvas {
+  background:
+    radial-gradient(ellipse 85% 55% at 12% -8%, rgba(96, 205, 255, 0.07), transparent 62%),
+    radial-gradient(ellipse 60% 50% at 92% 105%, rgba(56, 132, 204, 0.05), transparent 60%),
+    linear-gradient(180deg, #17191d 0%, #131417 100%);
+}
+
+.mica-sidebar {
+  background: rgba(25, 27, 31, 0.88);
+  backdrop-filter: blur(24px) saturate(135%);
+  border-right: 1px solid var(--kerno-border);
+}
+
+.mica-topbar {
+  background: rgba(22, 24, 28, 0.84);
+  backdrop-filter: blur(24px) saturate(140%);
+  border-bottom: 1px solid var(--kerno-border);
+}
+
+.fluent-card {
+  background: linear-gradient(180deg, rgba(38, 41, 48, 0.72) 0%, rgba(31, 34, 40, 0.78) 100%);
+  border: 1px solid var(--kerno-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 6px 20px rgba(0, 0, 0, 0.22);
+}
+
+.fluent-card-interactive {
+  background: linear-gradient(180deg, rgba(38, 41, 48, 0.72) 0%, rgba(31, 34, 40, 0.78) 100%);
+  border: 1px solid var(--kerno-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 4px 14px rgba(0, 0, 0, 0.18);
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
+}
+
+.fluent-card-interactive:hover {
+  background: linear-gradient(180deg, rgba(46, 50, 58, 0.85) 0%, rgba(37, 40, 48, 0.88) 100%);
+  border-color: var(--kerno-border-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.fluent-popover {
+  background: rgba(31, 34, 40, 0.96);
+  backdrop-filter: blur(28px) saturate(150%);
+  border: 1px solid var(--kerno-border-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 42px rgba(0, 0, 0, 0.52);
+}
+
+.fluent-btn-primary {
+  background: linear-gradient(180deg, #1686db 0%, #0074cc 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 8px rgba(0, 0, 0, 0.28);
+  transition: background 120ms ease, transform 100ms ease, opacity 120ms ease;
+}
+
+.fluent-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(180deg, #2594e8 0%, #0a7fd8 100%);
+}
+
+.fluent-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.fluent-btn-secondary {
+  background: rgba(255, 255, 255, 0.055);
+  color: #f3f4f6;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: background 120ms ease, border-color 120ms ease, transform 100ms ease;
+}
+
+.fluent-btn-secondary:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.095);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.fluent-btn-secondary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.fluent-input {
+  background: rgba(16, 18, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-bottom-color: rgba(255, 255, 255, 0.22);
+  color: #f3f4f6;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.fluent-input:focus {
+  outline: none;
+  background: rgba(18, 20, 25, 0.92);
+  border-color: rgba(96, 205, 255, 0.45);
+  border-bottom-color: #60cdff;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+}
+
+/* Custom Windows 11 Fluent Slider */
+input[type="range"].fluent-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
+  cursor: pointer;
+}
+
+input[type="range"].fluent-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: #60cdff;
+  border: 3px solid #2b2f38;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms ease;
+}
+
+input[type="range"].fluent-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.14);
+}
+
+/* Subtle Fluent Scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
