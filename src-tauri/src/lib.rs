@@ -25,6 +25,7 @@ pub fn run() {
     core::shell::install_explorer_panic_guard();
 
     let wake_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::Space);
+    let files_shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyE);
     let emergency_shortcut = Shortcut::new(
         Some(Modifiers::CONTROL | Modifiers::ALT | Modifiers::SHIFT),
         Code::KeyE,
@@ -52,6 +53,10 @@ pub fn run() {
                         if let Some(st) = app.try_state::<AppState>() {
                             core::shell::recreate_or_show_main_window(app, &st, true);
                         }
+                    } else if shortcut == &files_shortcut {
+                        if let Some(st) = app.try_state::<AppState>() {
+                            let _ = core::files::open_file_explorer_window(app, &st, None);
+                        }
                     }
                 })
                 .build(),
@@ -66,6 +71,7 @@ pub fn run() {
 
             // Register global hotkeys
             let _ = app.global_shortcut().register(wake_shortcut);
+            let _ = app.global_shortcut().register(files_shortcut);
             let _ = app.global_shortcut().register(emergency_shortcut);
 
             // Start native laptop Fn hardware key listener (active only when explorer.exe is terminated)
@@ -73,10 +79,11 @@ pub fn run() {
 
             // Build minimal safety Tray Icon
             let open_item = MenuItem::with_id(app, "open_kerno", "Abrir Kerno (Ctrl+Shift+Space)", true, None::<&str>)?;
+            let files_item = MenuItem::with_id(app, "open_files", "Abrir Explorador de Archivos (Ctrl+Shift+E)", true, None::<&str>)?;
             let purge_item = MenuItem::with_id(app, "purge_ram", "Liberar RAM ahora", true, None::<&str>)?;
             let restore_item = MenuItem::with_id(app, "restore_explorer", "Restaurar escritorio Windows (Ctrl+Alt+Shift+E)", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit_kerno", "Salir de Kerno", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open_item, &purge_item, &restore_item, &quit_item])?;
+            let menu = Menu::with_items(app, &[&open_item, &files_item, &purge_item, &restore_item, &quit_item])?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .tooltip("Kerno — Launcher y Optimizador")
@@ -85,6 +92,11 @@ pub fn run() {
                     "open_kerno" => {
                         if let Some(st) = app.try_state::<AppState>() {
                             core::shell::recreate_or_show_main_window(app, &st, true);
+                        }
+                    }
+                    "open_files" => {
+                        if let Some(st) = app.try_state::<AppState>() {
+                            let _ = core::files::open_file_explorer_window(app, &st, None);
                         }
                     }
                     "purge_ram" => {
@@ -154,6 +166,7 @@ pub fn run() {
             commands::set_ui_unload_enabled,
             commands::set_explorer_mode,
             commands::list_running_windows,
+            commands::get_icon_for_path,
             commands::focus_window,
             commands::close_window,
             commands::execute_power_action,
@@ -191,6 +204,38 @@ pub fn run() {
             commands::update_appearance,
             commands::get_windows_wallpaper,
             commands::load_custom_wallpaper,
+            commands::get_connectivity_state,
+            commands::set_wifi_enabled,
+            commands::scan_wifi_networks,
+            commands::connect_wifi_network,
+            commands::disconnect_wifi,
+            commands::set_bluetooth_enabled,
+            commands::toggle_bluetooth_device,
+            commands::list_audio_output_devices,
+            commands::set_default_audio_output,
+            commands::open_windows_settings_uri,
+            commands::get_desktop_state,
+            commands::add_desktop_item,
+            commands::add_desktop_paths,
+            commands::remove_desktop_item,
+            commands::rename_desktop_item,
+            commands::reorder_desktop_items,
+            commands::set_desktop_settings,
+            commands::open_desktop_item,
+            commands::get_desktop_item_properties,
+            commands::open_file_explorer,
+            commands::get_file_sidebar,
+            commands::eject_removable_drive,
+            commands::list_directory,
+            commands::create_folder,
+            commands::create_file,
+            commands::rename_path,
+            commands::check_paste_conflicts,
+            commands::paste_files,
+            commands::delete_paths_to_trash,
+            commands::empty_recycle_bin,
+            commands::open_path_default,
+            commands::open_terminal_at,
         ])
         .build(tauri::generate_context!())
         .expect("Error construyendo la aplicación Tauri Kerno");

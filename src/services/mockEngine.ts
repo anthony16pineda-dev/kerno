@@ -3,11 +3,26 @@ import type {
   AppEntry,
   AppProfile,
   AppearanceConfig,
+  AudioOutputDevice,
+  BluetoothDevice,
+  BluetoothState,
+  ConnectivityState,
+  DesktopItem,
+  DesktopItemKind,
+  DesktopItemProperties,
+  DesktopState,
+  DirectoryListing,
   DiskAnalysisResult,
+  DriveInfo,
   DuplicateDeleteResult,
   DuplicateGroup,
   DuplicateScanResult,
+  FileEntry,
+  FileSidebarData,
+  FileTransferProgress,
   LaunchResult,
+  OpenDesktopResult,
+  PasteResult,
   PowerProfileConfig,
   PowerState,
   RamOverview,
@@ -25,6 +40,8 @@ import type {
   SystemControlsState,
   SystemMetrics,
   WallpaperInfo,
+  WifiNetwork,
+  WifiState,
 } from '../types/kerno';
 
 const GB = 1024 * 1024 * 1024;
@@ -33,6 +50,27 @@ const MB = 1024 * 1024;
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+function makeSvgIcon(bg1: string, bg2: string, label: string, accent = '#ffffff'): string {
+  const safeLabel = label.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#g)"/><rect x="1" y="1" width="62" height="30" rx="14" fill="rgba(255,255,255,0.16)"/><text x="32" y="40" text-anchor="middle" font-family="Segoe UI,Inter,Arial,sans-serif" font-size="22" font-weight="800" fill="${accent}">${safeLabel}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+const SIM_ICONS = {
+  cyberpunk: makeSvgIcon('#f5c518', '#b87d00', 'CP', '#16161a'),
+  elden: makeSvgIcon('#9b7a44', '#3b2d18', 'ER', '#f8fafc'),
+  fortnite: makeSvgIcon('#0095ff', '#0054b8', 'FN', '#ffffff'),
+  vscode: makeSvgIcon('#1e96fc', '#005bb5', '</>', '#ffffff'),
+  davinci: makeSvgIcon('#1e3a5f', '#0a1426', 'DR', '#60cdff'),
+  blender: makeSvgIcon('#f97316', '#c2410c', 'BL', '#ffffff'),
+  forza: makeSvgIcon('#e11d48', '#881337', 'FH5', '#ffffff'),
+  witcher: makeSvgIcon('#4b5563', '#1f2937', 'W3', '#e2e8f0'),
+  edge: makeSvgIcon('#22d3ee', '#0078d4', 'E', '#ffffff'),
+  discord: makeSvgIcon('#5865f2', '#3c45a5', 'DC', '#ffffff'),
+  obs: makeSvgIcon('#374151', '#111827', 'OBS', '#f87171'),
+  terminal: makeSvgIcon('#272c35', '#0f1116', '>_', '#30d158'),
+};
 
 class MockKernoEngine {
   private launcherModeActive = false;
@@ -56,9 +94,9 @@ class MockKernoEngine {
   private lastRestorePoint: string | null = null;
 
   private runningWindows: RunningWindow[] = [
-    { hwnd: 1001, pid: 8420, title: 'Visual Studio Code — kerno', processName: 'Code.exe', memoryMb: 842 },
-    { hwnd: 1002, pid: 11240, title: 'Microsoft Edge — Documentación Rust', processName: 'msedge.exe', memoryMb: 615 },
-    { hwnd: 1003, pid: 9512, title: 'Windows Terminal', processName: 'WindowsTerminal.exe', memoryMb: 94 },
+    { hwnd: 1001, pid: 8420, title: 'Visual Studio Code — kerno', processName: 'Code.exe', memoryMb: 842, executable: 'C:\\Users\\Usuario\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe', iconDataUrl: SIM_ICONS.vscode },
+    { hwnd: 1002, pid: 11240, title: 'Microsoft Edge — Documentación Rust', processName: 'msedge.exe', memoryMb: 615, executable: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', iconDataUrl: SIM_ICONS.edge },
+    { hwnd: 1003, pid: 9512, title: 'Windows Terminal', processName: 'WindowsTerminal.exe', memoryMb: 94, executable: 'C:\\Users\\Usuario\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe', iconDataUrl: SIM_ICONS.terminal },
   ];
 
   private apps: AppEntry[] = [
@@ -562,6 +600,7 @@ class MockKernoEngine {
   }
 
   async getSystemControls(): Promise<SystemControlsState> {
+    const activeAudio = this.audioOutputs.find((d) => d.isDefault)?.name ?? null;
     return {
       volumePercent: this.volumePercent,
       isMuted: this.isMuted,
@@ -575,10 +614,12 @@ class MockKernoEngine {
         remainingMinutes: this.isAcOnline ? null : 318,
       },
       wifi: {
-        connected: true,
-        ssid: 'Fibra_5GHz',
-        signalPercent: 92,
+        connected: this.wifiEnabled && Boolean(this.wifiConnectedSsid),
+        ssid: this.wifiEnabled ? this.wifiConnectedSsid : null,
+        signalPercent: this.wifiEnabled && this.wifiConnectedSsid ? this.wifiSignalPercent : 0,
       },
+      bluetoothEnabled: this.bluetoothEnabled,
+      activeAudioDevice: activeAudio,
     };
   }
 
@@ -670,11 +711,32 @@ class MockKernoEngine {
     return labels[action] ?? 'Acción completada.';
   }
 
+  private resolveSimAppIcon(id: string): string | null {
+    if (id.includes('1091500')) return SIM_ICONS.cyberpunk;
+    if (id.includes('1245620')) return SIM_ICONS.elden;
+    if (id.includes('fortnite')) return SIM_ICONS.fortnite;
+    if (id.includes('vscode')) return SIM_ICONS.vscode;
+    if (id.includes('davinci')) return SIM_ICONS.davinci;
+    if (id.includes('blender')) return SIM_ICONS.blender;
+    if (id.includes('forza')) return SIM_ICONS.forza;
+    if (id.includes('witcher')) return SIM_ICONS.witcher;
+    if (id.includes('edge')) return SIM_ICONS.edge;
+    if (id.includes('discord')) return SIM_ICONS.discord;
+    if (id.includes('obs')) return SIM_ICONS.obs;
+    if (id.includes('terminal')) return SIM_ICONS.terminal;
+    return null;
+  }
+
   async scanApps(): Promise<AppEntry[]> {
     await delay(140);
-    return [...this.apps].sort(
-      (a, b) => Number(b.favorite) - Number(a.favorite) || b.launchCount - a.launchCount || a.name.localeCompare(b.name),
-    );
+    return [...this.apps]
+      .map((a) => ({
+        ...a,
+        iconDataUrl: a.iconDataUrl ?? this.resolveSimAppIcon(a.id),
+      }))
+      .sort(
+        (a, b) => Number(b.favorite) - Number(a.favorite) || b.launchCount - a.launchCount || a.name.localeCompare(b.name),
+      );
   }
 
   async addManualApp(input: AddAppInput): Promise<AppEntry> {
@@ -1198,6 +1260,658 @@ class MockKernoEngine {
       dataUrl: null,
       sourcePath: path,
     };
+  }
+
+  // --- Simulated Connectivity: Wi-Fi, Bluetooth & Audio Output ---
+  private wifiEnabled = true;
+  private wifiConnectedSsid: string | null = 'Kerno_Fiber_5G';
+  private wifiSignalPercent = 94;
+  private wifiNetworks: WifiNetwork[] = [
+    { ssid: 'Kerno_Fiber_5G', signalPercent: 94, secured: true, connected: true, known: true, auth: 'WPA3/WPA2' },
+    { ssid: 'Oficina_Pro', signalPercent: 78, secured: true, connected: false, known: true, auth: 'WPA2' },
+    { ssid: 'TP-Link_Studio_6E', signalPercent: 85, secured: true, connected: false, known: false, auth: 'WPA2/WPA3' },
+    { ssid: 'Invitados_Cafe', signalPercent: 62, secured: false, connected: false, known: false, auth: 'Abierta' },
+    { ssid: 'iPhone_Hotspot', signalPercent: 54, secured: true, connected: false, known: false, auth: 'WPA2' },
+  ];
+
+  private bluetoothEnabled = true;
+  private bluetoothDevices: BluetoothDevice[] = [
+    { id: 'bt_sony', name: 'Sony WH-1000XM5', address: '80:99:E7:2A:4B:11', deviceType: 'audio', connected: true, paired: true, batteryPercent: 82 },
+    { id: 'bt_mx3', name: 'Logitech MX Master 3S', address: 'DC:1E:91:70:0F:44', deviceType: 'input', connected: true, paired: true, batteryPercent: 64 },
+    { id: 'bt_xbox', name: 'Xbox Wireless Controller', address: '98:B6:E9:12:CA:09', deviceType: 'gamepad', connected: false, paired: true, batteryPercent: 90 },
+    { id: 'bt_phone', name: 'Galaxy S25 Ultra', address: '4C:2E:B4:99:D1:32', deviceType: 'phone', connected: false, paired: true, batteryPercent: null },
+  ];
+
+  private audioOutputs: AudioOutputDevice[] = [
+    { id: 'audio_realtek', name: 'Altavoces (Realtek High Definition Audio)', isDefault: true, deviceType: 'speakers' },
+    { id: 'audio_sony', name: 'Auriculares (Sony WH-1000XM5 Stereo)', isDefault: false, deviceType: 'headphones' },
+    { id: 'audio_hdmi', name: 'LG UltraGear 27" (NVIDIA High Definition Audio)', isDefault: false, deviceType: 'hdmi' },
+  ];
+
+  private currentWifiState(): WifiState {
+    return {
+      available: true,
+      enabled: this.wifiEnabled,
+      connected: this.wifiEnabled && Boolean(this.wifiConnectedSsid),
+      ssid: this.wifiEnabled ? this.wifiConnectedSsid : null,
+      signalPercent: this.wifiEnabled && this.wifiConnectedSsid ? this.wifiSignalPercent : 0,
+      interfaceName: 'Wi-Fi',
+    };
+  }
+
+  private currentBluetoothState(): BluetoothState {
+    return {
+      available: true,
+      enabled: this.bluetoothEnabled,
+      devices: this.bluetoothDevices.map((d) => ({
+        ...d,
+        connected: this.bluetoothEnabled ? d.connected : false,
+      })),
+    };
+  }
+
+  async getConnectivityState(): Promise<ConnectivityState> {
+    return {
+      wifi: this.currentWifiState(),
+      bluetooth: this.currentBluetoothState(),
+      audioOutputs: this.audioOutputs.map((a) => ({ ...a })),
+    };
+  }
+
+  async setWifiEnabled(enabled: boolean): Promise<WifiState> {
+    await delay(180);
+    this.wifiEnabled = enabled;
+    return this.currentWifiState();
+  }
+
+  async scanWifiNetworks(): Promise<WifiNetwork[]> {
+    await delay(320);
+    if (!this.wifiEnabled) return [];
+    return this.wifiNetworks
+      .map((n) => ({
+        ...n,
+        connected: this.wifiConnectedSsid === n.ssid,
+      }))
+      .sort((a, b) => {
+        if (a.connected !== b.connected) return a.connected ? -1 : 1;
+        if (a.known !== b.known) return a.known ? -1 : 1;
+        return b.signalPercent - a.signalPercent;
+      });
+  }
+
+  async connectWifiNetwork(ssid: string, password?: string | null): Promise<WifiState> {
+    await delay(420);
+    const net = this.wifiNetworks.find((n) => n.ssid === ssid);
+    if (!net) throw new Error(`Red "${ssid}" no encontrada.`);
+    if (net.secured && !net.known && (!password || password.trim().length < 8)) {
+      throw new Error('La contraseña WPA2 debe tener al menos 8 caracteres.');
+    }
+    this.wifiEnabled = true;
+    net.known = true;
+    this.wifiConnectedSsid = net.ssid;
+    this.wifiSignalPercent = net.signalPercent;
+    this.wifiNetworks.forEach((n) => {
+      n.connected = n.ssid === ssid;
+    });
+    return this.currentWifiState();
+  }
+
+  async disconnectWifi(): Promise<WifiState> {
+    await delay(180);
+    this.wifiConnectedSsid = null;
+    this.wifiNetworks.forEach((n) => {
+      n.connected = false;
+    });
+    return this.currentWifiState();
+  }
+
+  async setBluetoothEnabled(enabled: boolean): Promise<BluetoothState> {
+    await delay(180);
+    this.bluetoothEnabled = enabled;
+    return this.currentBluetoothState();
+  }
+
+  async toggleBluetoothDevice(address: string, connect: boolean): Promise<BluetoothState> {
+    await delay(260);
+    const dev = this.bluetoothDevices.find((d) => d.address === address);
+    if (!dev) throw new Error('Dispositivo Bluetooth no encontrado.');
+    if (connect && !this.bluetoothEnabled) {
+      this.bluetoothEnabled = true;
+    }
+    dev.connected = connect;
+    return this.currentBluetoothState();
+  }
+
+  async listAudioOutputDevices(): Promise<AudioOutputDevice[]> {
+    return this.audioOutputs.map((a) => ({ ...a }));
+  }
+
+  async setDefaultAudioOutput(deviceId: string): Promise<AudioOutputDevice[]> {
+    await delay(120);
+    this.audioOutputs = this.audioOutputs.map((d) => ({
+      ...d,
+      isDefault: d.id === deviceId,
+    }));
+    return this.audioOutputs.map((a) => ({ ...a }));
+  }
+
+  async openWindowsSettingsUri(_uri: string): Promise<void> {
+    // No-op in browser preview; handled via toast in ControlCenter
+  }
+
+  // --- Simulated Interactive Desktop ---
+  private syncWindowsDesktop = false;
+  private singleClickOpen = false;
+  private hiddenSyncedPaths: string[] = [];
+  private desktopItems: DesktopItem[] = [
+    {
+      id: 'desk_vscode',
+      label: 'Visual Studio Code',
+      targetPath: 'C:\\Users\\Usuario\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe',
+      kind: 'app',
+      appId: 'start_vscode',
+      positionIndex: 0,
+      isSyncedFromWindows: false,
+      extension: 'exe',
+    },
+    {
+      id: 'desk_budget',
+      label: 'Presupuesto_2026.xlsx',
+      targetPath: 'C:\\Users\\Usuario\\Documents\\Presupuesto_2026.xlsx',
+      kind: 'file',
+      positionIndex: 1,
+      isSyncedFromWindows: false,
+      extension: 'xlsx',
+    },
+    {
+      id: 'desk_manual',
+      label: 'Manual_Arquitectura.pdf',
+      targetPath: 'C:\\Users\\Usuario\\Documents\\Manual_Arquitectura.pdf',
+      kind: 'file',
+      positionIndex: 2,
+      isSyncedFromWindows: false,
+      extension: 'pdf',
+    },
+    {
+      id: 'desk_projects',
+      label: 'Proyectos',
+      targetPath: 'C:\\Users\\Usuario\\Documents\\Proyectos',
+      kind: 'folder',
+      positionIndex: 3,
+      isSyncedFromWindows: false,
+      extension: null,
+    },
+  ];
+
+  private windowsSyncedSeed: DesktopItem[] = [
+    {
+      id: 'win_desk_notas',
+      label: 'Notas_Reunion.docx',
+      targetPath: 'C:\\Users\\Usuario\\Desktop\\Notas_Reunion.docx',
+      kind: 'file',
+      positionIndex: 100,
+      isSyncedFromWindows: true,
+      extension: 'docx',
+    },
+    {
+      id: 'win_desk_captura',
+      label: 'Captura_UI.png',
+      targetPath: 'C:\\Users\\Usuario\\Desktop\\Captura_UI.png',
+      kind: 'file',
+      positionIndex: 101,
+      isSyncedFromWindows: true,
+      extension: 'png',
+    },
+  ];
+
+  private buildDesktopState(): DesktopState {
+    const pinned = [...this.desktopItems].sort((a, b) => a.positionIndex - b.positionIndex);
+    const seen = new Set(pinned.map((i) => i.targetPath.toLowerCase()));
+    const hidden = new Set(this.hiddenSyncedPaths.map((p) => p.toLowerCase()));
+    const items = [...pinned];
+    if (this.syncWindowsDesktop) {
+      for (const s of this.windowsSyncedSeed) {
+        const key = s.targetPath.toLowerCase();
+        if (!seen.has(key) && !hidden.has(key)) {
+          items.push({ ...s, positionIndex: items.length });
+        }
+      }
+    }
+    return {
+      syncWindowsDesktop: this.syncWindowsDesktop,
+      singleClickOpen: this.singleClickOpen,
+      windowsDesktopPath: 'C:\\Users\\Usuario\\Desktop',
+      items: items.map((it) => ({
+        ...it,
+        iconDataUrl: it.appId ? this.resolveSimAppIcon(it.appId) : it.iconDataUrl ?? null,
+      })),
+    };
+  }
+
+  async getDesktopState(): Promise<DesktopState> {
+    return this.buildDesktopState();
+  }
+
+  async addDesktopItem(
+    targetPath: string,
+    opts?: { label?: string | null; kind?: DesktopItemKind | null; appId?: string | null },
+  ): Promise<DesktopItem> {
+    const clean = targetPath.trim();
+    this.hiddenSyncedPaths = this.hiddenSyncedPaths.filter((p) => p.toLowerCase() !== clean.toLowerCase());
+    const existing = this.desktopItems.find((i) => i.targetPath.toLowerCase() === clean.toLowerCase());
+    if (existing) return { ...existing };
+
+    const lower = clean.toLowerCase();
+    const kind: DesktopItemKind =
+      opts?.kind ??
+      (lower.endsWith('.exe') || lower.endsWith('.lnk') || lower.startsWith('steam://')
+        ? 'app'
+        : !lower.split(/[\\/]/).pop()?.includes('.')
+          ? 'folder'
+          : 'file');
+    const name = clean.split(/[\\/]/).filter(Boolean).pop() ?? clean;
+    const ext =
+      kind === 'folder' || !name.includes('.') ? null : name.split('.').pop()?.toLowerCase() ?? null;
+
+    const item: DesktopItem = {
+      id: `desk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label: opts?.label?.trim() || (kind === 'app' ? name.replace(/\.(exe|lnk)$/i, '') : name),
+      targetPath: clean,
+      kind,
+      appId: opts?.appId ?? null,
+      positionIndex: this.desktopItems.length,
+      isSyncedFromWindows: false,
+      extension: ext,
+    };
+    this.desktopItems.push(item);
+    return { ...item };
+  }
+
+  async addDesktopPaths(paths: string[]): Promise<DesktopState> {
+    for (const p of paths) {
+      await this.addDesktopItem(p);
+    }
+    return this.buildDesktopState();
+  }
+
+  async removeDesktopItem(id: string, targetPath?: string | null): Promise<DesktopState> {
+    const before = this.desktopItems.length;
+    this.desktopItems = this.desktopItems.filter((i) => i.id !== id);
+    if (this.desktopItems.length === before && targetPath) {
+      this.hiddenSyncedPaths.push(targetPath);
+    }
+    this.desktopItems.forEach((item, idx) => {
+      item.positionIndex = idx;
+    });
+    return this.buildDesktopState();
+  }
+
+  async renameDesktopItem(id: string, newLabel: string): Promise<DesktopState> {
+    const target = this.desktopItems.find((i) => i.id === id);
+    if (target) target.label = newLabel.trim();
+    return this.buildDesktopState();
+  }
+
+  async reorderDesktopItems(orderedIds: string[]): Promise<DesktopState> {
+    const byId = new Map(this.desktopItems.map((i) => [i.id, i]));
+    const next: DesktopItem[] = [];
+    for (const id of orderedIds) {
+      const it = byId.get(id);
+      if (it) {
+        next.push(it);
+        byId.delete(id);
+      }
+    }
+    for (const rest of byId.values()) next.push(rest);
+    next.forEach((it, idx) => {
+      it.positionIndex = idx;
+    });
+    this.desktopItems = next;
+    return this.buildDesktopState();
+  }
+
+  async setDesktopSettings(syncWindowsDesktop: boolean, singleClickOpen: boolean): Promise<DesktopState> {
+    this.syncWindowsDesktop = syncWindowsDesktop;
+    this.singleClickOpen = singleClickOpen;
+    return this.buildDesktopState();
+  }
+
+  async openDesktopItem(item: DesktopItem): Promise<OpenDesktopResult> {
+    if (item.kind === 'folder') {
+      return {
+        action: 'open_folder',
+        path: item.targetPath,
+        message: `Abriendo carpeta ${item.label}...`,
+      };
+    }
+    return {
+      action: 'opened',
+      path: item.targetPath,
+      message: `Abriendo ${item.label} (simulación)...`,
+    };
+  }
+
+  async getDesktopItemProperties(
+    path: string,
+    label: string,
+    kind: DesktopItemKind,
+    isSyncedFromWindows: boolean,
+  ): Promise<DesktopItemProperties> {
+    const ext = kind === 'folder' || !label.includes('.') ? null : label.split('.').pop()?.toLowerCase() ?? null;
+    return {
+      label,
+      path,
+      kind,
+      sizeBytes: kind === 'folder' ? 0 : 2_480_128,
+      modified: new Date(Date.now() - 1000 * 60 * 60 * 12).toISOString(),
+      created: new Date(Date.now() - 1000 * 60 * 60 * 24 * 14).toISOString(),
+      extension: ext,
+      itemCount: kind === 'folder' ? 4 : null,
+      isSyncedFromWindows,
+    };
+  }
+
+  // --- Simulated Virtual Filesystem for Multi-Window File Explorer ---
+  private simDrives: DriveInfo[] = [
+    { name: 'Windows (C:)', mountPoint: 'C:\\', driveType: 'fixed', totalBytes: 476.9 * GB, freeBytes: 84.2 * GB, isRemovable: false },
+    { name: 'KINGSTON USB (D:)', mountPoint: 'D:\\', driveType: 'removable', totalBytes: 64 * GB, freeBytes: 41.3 * GB, isRemovable: true },
+  ];
+
+  private vfs: Record<string, FileEntry[]> = {
+    'C:\\': [
+      { name: 'Users', path: 'C:\\Users', isDir: true, sizeBytes: 0, modified: '2026-12-20T10:00:00Z', extension: null, hidden: false },
+      { name: 'Program Files', path: 'C:\\Program Files', isDir: true, sizeBytes: 0, modified: '2026-12-18T14:20:00Z', extension: null, hidden: false },
+      { name: 'Windows', path: 'C:\\Windows', isDir: true, sizeBytes: 0, modified: '2026-12-12T08:00:00Z', extension: null, hidden: false },
+    ],
+    'C:\\Users': [
+      { name: 'Usuario', path: 'C:\\Users\\Usuario', isDir: true, sizeBytes: 0, modified: '2026-12-25T09:00:00Z', extension: null, hidden: false },
+    ],
+    'C:\\Users\\Usuario': [
+      { name: 'Desktop', path: 'C:\\Users\\Usuario\\Desktop', isDir: true, sizeBytes: 0, modified: '2026-12-26T12:00:00Z', extension: null, hidden: false },
+      { name: 'Documents', path: 'C:\\Users\\Usuario\\Documents', isDir: true, sizeBytes: 0, modified: '2026-12-26T16:15:00Z', extension: null, hidden: false },
+      { name: 'Downloads', path: 'C:\\Users\\Usuario\\Downloads', isDir: true, sizeBytes: 0, modified: '2026-12-26T15:30:00Z', extension: null, hidden: false },
+      { name: 'Pictures', path: 'C:\\Users\\Usuario\\Pictures', isDir: true, sizeBytes: 0, modified: '2026-12-24T20:10:00Z', extension: null, hidden: false },
+    ],
+    'C:\\Users\\Usuario\\Desktop': [
+      { name: 'Notas_Reunion.docx', path: 'C:\\Users\\Usuario\\Desktop\\Notas_Reunion.docx', isDir: false, sizeBytes: 342_100, modified: '2026-12-26T11:20:00Z', extension: 'docx', hidden: false },
+      { name: 'Captura_UI.png', path: 'C:\\Users\\Usuario\\Desktop\\Captura_UI.png', isDir: false, sizeBytes: 1_840_000, modified: '2026-12-26T13:45:00Z', extension: 'png', hidden: false },
+    ],
+    'C:\\Users\\Usuario\\Documents': [
+      { name: 'Proyectos', path: 'C:\\Users\\Usuario\\Documents\\Proyectos', isDir: true, sizeBytes: 0, modified: '2026-12-26T16:00:00Z', extension: null, hidden: false },
+      { name: 'Presupuesto_2026.xlsx', path: 'C:\\Users\\Usuario\\Documents\\Presupuesto_2026.xlsx', isDir: false, sizeBytes: 428_500, modified: '2026-12-25T18:10:00Z', extension: 'xlsx', hidden: false },
+      { name: 'Manual_Arquitectura.pdf', path: 'C:\\Users\\Usuario\\Documents\\Manual_Arquitectura.pdf', isDir: false, sizeBytes: 4_820_000, modified: '2026-12-22T09:40:00Z', extension: 'pdf', hidden: false },
+      { name: 'config.ini', path: 'C:\\Users\\Usuario\\Documents\\config.ini', isDir: false, sizeBytes: 1_240, modified: '2026-12-10T07:00:00Z', extension: 'ini', hidden: true },
+    ],
+    'C:\\Users\\Usuario\\Documents\\Proyectos': [
+      { name: 'kerno', path: 'C:\\Users\\Usuario\\Documents\\Proyectos\\kerno', isDir: true, sizeBytes: 0, modified: '2026-12-26T18:00:00Z', extension: null, hidden: false },
+      { name: 'README.md', path: 'C:\\Users\\Usuario\\Documents\\Proyectos\\README.md', isDir: false, sizeBytes: 14_200, modified: '2026-12-26T14:20:00Z', extension: 'md', hidden: false },
+      { name: 'build_windows.ps1', path: 'C:\\Users\\Usuario\\Documents\\Proyectos\\build_windows.ps1', isDir: false, sizeBytes: 4_600, modified: '2026-12-25T21:15:00Z', extension: 'ps1', hidden: false },
+    ],
+    'C:\\Users\\Usuario\\Documents\\Proyectos\\kerno': [
+      { name: 'Cargo.toml', path: 'C:\\Users\\Usuario\\Documents\\Proyectos\\kerno\\Cargo.toml', isDir: false, sizeBytes: 1_900, modified: '2026-12-26T18:00:00Z', extension: 'toml', hidden: false },
+      { name: 'package.json', path: 'C:\\Users\\Usuario\\Documents\\Proyectos\\kerno\\package.json', isDir: false, sizeBytes: 846, modified: '2026-12-26T17:50:00Z', extension: 'json', hidden: false },
+    ],
+    'C:\\Users\\Usuario\\Downloads': [
+      { name: 'Kerno_1.1.1_x64-setup.exe', path: 'C:\\Users\\Usuario\\Downloads\\Kerno_1.1.1_x64-setup.exe', isDir: false, sizeBytes: 18_400_000, modified: '2026-12-26T15:30:00Z', extension: 'exe', hidden: false },
+      { name: 'Factura_Servicios.pdf', path: 'C:\\Users\\Usuario\\Downloads\\Factura_Servicios.pdf', isDir: false, sizeBytes: 512_000, modified: '2026-12-23T11:05:00Z', extension: 'pdf', hidden: false },
+      { name: 'assets_iconos.zip', path: 'C:\\Users\\Usuario\\Downloads\\assets_iconos.zip', isDir: false, sizeBytes: 42_600_000, modified: '2026-12-21T19:40:00Z', extension: 'zip', hidden: false },
+    ],
+    'C:\\Users\\Usuario\\Pictures': [
+      { name: 'Wallpaper_Bloom_Dark.jpg', path: 'C:\\Users\\Usuario\\Pictures\\Wallpaper_Bloom_Dark.jpg', isDir: false, sizeBytes: 498_320, modified: '2026-12-24T20:00:00Z', extension: 'jpg', hidden: false },
+      { name: 'Wallpaper_Waves_Light.jpg', path: 'C:\\Users\\Usuario\\Pictures\\Wallpaper_Waves_Light.jpg', isDir: false, sizeBytes: 450_600, modified: '2026-12-24T20:05:00Z', extension: 'jpg', hidden: false },
+    ],
+    'D:\\': [
+      { name: 'Respaldos', path: 'D:\\Respaldos', isDir: true, sizeBytes: 0, modified: '2026-12-19T12:00:00Z', extension: null, hidden: false },
+      { name: 'Drivers_Laptop.zip', path: 'D:\\Drivers_Laptop.zip', isDir: false, sizeBytes: 312 * MB, modified: '2026-11-30T10:00:00Z', extension: 'zip', hidden: false },
+    ],
+    'D:\\Respaldos': [
+      { name: 'snapshot_kerno_2026.json', path: 'D:\\Respaldos\\snapshot_kerno_2026.json', isDir: false, sizeBytes: 64_000, modified: '2026-12-19T12:00:00Z', extension: 'json', hidden: false },
+    ],
+  };
+
+  private simRecycleBin: FileEntry[] = [
+    { name: 'borrador_viejo.docx', path: 'trash::1', isDir: false, sizeBytes: 128_000, modified: '2026-12-18T09:00:00Z', extension: 'docx', hidden: false, originalLocation: 'C:\\Users\\Usuario\\Documents' },
+  ];
+
+  private normPath(p: string): string {
+    const clean = p.replace(/\//g, '\\').replace(/\\+$/, '');
+    if (/^[a-zA-Z]:$/.test(clean)) return `${clean}\\`;
+    return clean;
+  }
+
+  private getParentPath(p: string): string | null {
+    const norm = this.normPath(p);
+    if (/^[a-zA-Z]:\\$/.test(norm)) return null;
+    const idx = norm.lastIndexOf('\\');
+    if (idx <= 2) return `${norm.slice(0, 2)}\\`;
+    return norm.slice(0, idx);
+  }
+
+  async getFileSidebar(): Promise<FileSidebarData> {
+    return {
+      quickAccess: [
+        { id: 'desktop', label: 'Escritorio', path: 'C:\\Users\\Usuario\\Desktop', icon: 'desktop' },
+        { id: 'downloads', label: 'Descargas', path: 'C:\\Users\\Usuario\\Downloads', icon: 'downloads' },
+        { id: 'documents', label: 'Documentos', path: 'C:\\Users\\Usuario\\Documents', icon: 'documents' },
+        { id: 'pictures', label: 'Imágenes', path: 'C:\\Users\\Usuario\\Pictures', icon: 'pictures' },
+      ],
+      drives: this.simDrives.map((d) => ({ ...d })),
+      recycleBinCount: this.simRecycleBin.length,
+    };
+  }
+
+  async ejectRemovableDrive(mountPoint: string): Promise<string> {
+    await delay(250);
+    const exists = this.simDrives.find((d) => d.mountPoint === mountPoint && d.isRemovable);
+    if (!exists) throw new Error('Unidad extraíble no encontrada.');
+    this.simDrives = this.simDrives.filter((d) => d.mountPoint !== mountPoint);
+    return `Es seguro extraer la unidad ${mountPoint.replace('\\', '')}.`;
+  }
+
+  async listDirectory(path: string, showHidden = false): Promise<DirectoryListing> {
+    await delay(80);
+    if (path === 'kerno://recycle-bin') {
+      return {
+        path: 'kerno://recycle-bin',
+        parentPath: null,
+        entries: this.simRecycleBin.map((e) => ({ ...e })),
+        totalItems: this.simRecycleBin.length,
+        isRecycleBin: true,
+      };
+    }
+    const norm = this.normPath(path);
+    const raw = this.vfs[norm];
+    if (!raw) throw new Error(`La ruta "${norm}" no existe.`);
+    const entries = raw
+      .filter((e) => showHidden || !e.hidden)
+      .map((e) => ({ ...e }))
+      .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
+    return {
+      path: norm,
+      parentPath: this.getParentPath(norm),
+      entries,
+      totalItems: entries.length,
+      isRecycleBin: false,
+    };
+  }
+
+  async createFolder(parent: string, name: string): Promise<string> {
+    const norm = this.normPath(parent);
+    const clean = name.trim();
+    if (!clean) throw new Error('Nombre no válido.');
+    const list = this.vfs[norm] ?? [];
+    if (list.some((e) => e.name.toLowerCase() === clean.toLowerCase())) {
+      throw new Error(`Ya existe "${clean}" en esta carpeta.`);
+    }
+    const full = `${norm.endsWith('\\') ? norm : `${norm}\\`}${clean}`;
+    list.push({ name: clean, path: full, isDir: true, sizeBytes: 0, modified: new Date().toISOString(), extension: null, hidden: false });
+    this.vfs[norm] = list;
+    this.vfs[full] = [];
+    return full;
+  }
+
+  async createFile(parent: string, name: string): Promise<string> {
+    const norm = this.normPath(parent);
+    const clean = name.trim();
+    if (!clean) throw new Error('Nombre no válido.');
+    const list = this.vfs[norm] ?? [];
+    if (list.some((e) => e.name.toLowerCase() === clean.toLowerCase())) {
+      throw new Error(`Ya existe "${clean}" en esta carpeta.`);
+    }
+    const full = `${norm.endsWith('\\') ? norm : `${norm}\\`}${clean}`;
+    const ext = clean.includes('.') ? clean.split('.').pop()?.toLowerCase() ?? null : null;
+    list.push({ name: clean, path: full, isDir: false, sizeBytes: 0, modified: new Date().toISOString(), extension: ext, hidden: false });
+    this.vfs[norm] = list;
+    return full;
+  }
+
+  async renamePath(path: string, newName: string): Promise<string> {
+    const norm = this.normPath(path);
+    const parent = this.getParentPath(norm);
+    if (!parent || !this.vfs[parent]) throw new Error('Elemento no encontrado.');
+    const entry = this.vfs[parent].find((e) => e.path === norm);
+    if (!entry) throw new Error('Elemento no encontrado.');
+    const clean = newName.trim();
+    if (this.vfs[parent].some((e) => e.path !== norm && e.name.toLowerCase() === clean.toLowerCase())) {
+      throw new Error(`Ya existe "${clean}".`);
+    }
+    const nextPath = `${parent.endsWith('\\') ? parent : `${parent}\\`}${clean}`;
+    if (entry.isDir && this.vfs[norm]) {
+      this.vfs[nextPath] = this.vfs[norm];
+      delete this.vfs[norm];
+    }
+    entry.name = clean;
+    entry.path = nextPath;
+    entry.extension = entry.isDir || !clean.includes('.') ? null : clean.split('.').pop()?.toLowerCase() ?? null;
+    return nextPath;
+  }
+
+  async checkPasteConflicts(sources: string[], destDir: string): Promise<string[]> {
+    const dest = this.normPath(destDir);
+    const existing = new Set((this.vfs[dest] ?? []).map((e) => e.name.toLowerCase()));
+    const conflicts: string[] = [];
+    for (const s of sources) {
+      const name = this.normPath(s).split('\\').pop();
+      if (name && existing.has(name.toLowerCase())) conflicts.push(name);
+    }
+    return conflicts;
+  }
+
+  async pasteFiles(
+    sources: string[],
+    destDir: string,
+    cut: boolean,
+    conflictPolicy: 'rename' | 'overwrite' | 'skip',
+    onSimProgress?: (p: FileTransferProgress) => void,
+  ): Promise<PasteResult> {
+    const dest = this.normPath(destDir);
+    if (!this.vfs[dest]) throw new Error('Carpeta de destino no válida.');
+    const destList = this.vfs[dest];
+    let copiedOrMoved = 0;
+    let skipped = 0;
+    const totalBytes = Math.max(1024, sources.length * 4_000_000);
+    let doneBytes = 0;
+
+    for (let i = 0; i < sources.length; i++) {
+      const srcNorm = this.normPath(sources[i]);
+      const srcParent = this.getParentPath(srcNorm);
+      const srcEntry = srcParent ? this.vfs[srcParent]?.find((e) => e.path === srcNorm) : undefined;
+      if (!srcEntry) continue;
+
+      let targetName = srcEntry.name;
+      const existingIdx = destList.findIndex((e) => e.name.toLowerCase() === targetName.toLowerCase());
+      if (existingIdx >= 0) {
+        if (conflictPolicy === 'skip') {
+          skipped += 1;
+          continue;
+        }
+        if (conflictPolicy === 'overwrite') {
+          destList.splice(existingIdx, 1);
+        } else {
+          const dot = targetName.lastIndexOf('.');
+          const stem = !srcEntry.isDir && dot > 0 ? targetName.slice(0, dot) : targetName;
+          const ext = !srcEntry.isDir && dot > 0 ? targetName.slice(dot) : '';
+          let n = 1;
+          while (destList.some((e) => e.name.toLowerCase() === `${stem} (${n})${ext}`.toLowerCase())) n++;
+          targetName = `${stem} (${n})${ext}`;
+        }
+      }
+
+      onSimProgress?.({
+        operationId: 'sim_op',
+        op: cut ? 'move' : 'copy',
+        currentItem: targetName,
+        completedItems: i,
+        totalItems: sources.length,
+        bytesDone: doneBytes,
+        totalBytes,
+        done: false,
+      });
+      await delay(220);
+      doneBytes += 4_000_000;
+
+      const targetPath = `${dest.endsWith('\\') ? dest : `${dest}\\`}${targetName}`;
+      destList.push({ ...srcEntry, name: targetName, path: targetPath, modified: new Date().toISOString() });
+      if (srcEntry.isDir) {
+        this.vfs[targetPath] = (this.vfs[srcNorm] ?? []).map((c) => ({ ...c }));
+      }
+      if (cut && srcParent && this.vfs[srcParent]) {
+        this.vfs[srcParent] = this.vfs[srcParent].filter((e) => e.path !== srcNorm);
+      }
+      copiedOrMoved += 1;
+    }
+
+    onSimProgress?.({
+      operationId: 'sim_op',
+      op: cut ? 'move' : 'copy',
+      currentItem: '',
+      completedItems: sources.length,
+      totalItems: sources.length,
+      bytesDone: totalBytes,
+      totalBytes,
+      done: true,
+    });
+
+    return { copiedOrMoved, skipped, errors: [] };
+  }
+
+  async deletePathsToTrash(paths: string[], permanent = false): Promise<number> {
+    let count = 0;
+    for (const raw of paths) {
+      if (raw.startsWith('trash::')) {
+        this.simRecycleBin = this.simRecycleBin.filter((e) => e.path !== raw);
+        count += 1;
+        continue;
+      }
+      const norm = this.normPath(raw);
+      const parent = this.getParentPath(norm);
+      if (!parent || !this.vfs[parent]) continue;
+      const found = this.vfs[parent].find((e) => e.path === norm);
+      if (!found) continue;
+      this.vfs[parent] = this.vfs[parent].filter((e) => e.path !== norm);
+      if (!permanent) {
+        this.simRecycleBin.unshift({
+          ...found,
+          path: `trash::${Date.now()}_${count}`,
+          originalLocation: parent,
+        });
+      }
+      count += 1;
+    }
+    return count;
+  }
+
+  async emptyRecycleBin(): Promise<void> {
+    await delay(140);
+    this.simRecycleBin = [];
+  }
+
+  async openPathDefault(_path: string): Promise<void> {
+    // No-op in simulation mode
+  }
+
+  async openTerminalAt(_path: string): Promise<void> {
+    // No-op in simulation mode
   }
 }
 

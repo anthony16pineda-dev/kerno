@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Permisos predeterminados para Kerno",
-  "windows": ["main"],
+  "windows": ["main", "kerno-files-*"],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",

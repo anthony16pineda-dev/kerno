@@ -1,10 +1,12 @@
-use crate::core::{apps, power, ram, safety, shell, storage};
+use crate::core::{apps, connectivity, desktop, files, power, ram, safety, shell, storage};
 use crate::models::{
-    AddAppInput, AppEntry, AppProfile, AppearanceConfig, DiskAnalysisResult, DuplicateDeleteResult,
-    DuplicateScanResult, LaunchResult, PowerProfileConfig, PowerState, RamOverview, RamPurgeResult,
-    RunningWindow, SafetyStatus, ServiceActionResult, ServiceItem, ShellStatus, SnapshotEntry,
-    StartupItem, StorageCleanResult, StorageScanResult, SystemControlsState, SystemMetrics,
-    WallpaperInfo,
+    AddAppInput, AppEntry, AppProfile, AppearanceConfig, AudioOutputDevice, BluetoothState,
+    ConnectivityState, DesktopItem, DesktopItemKind, DesktopItemProperties, DesktopState,
+    DirectoryListing, DiskAnalysisResult, DuplicateDeleteResult, DuplicateScanResult,
+    FileSidebarData, LaunchResult, OpenDesktopResult, PasteResult, PowerProfileConfig, PowerState,
+    RamOverview, RamPurgeResult, RunningWindow, SafetyStatus, ServiceActionResult, ServiceItem,
+    ShellStatus, SnapshotEntry, StartupItem, StorageCleanResult, StorageScanResult,
+    SystemControlsState, SystemMetrics, WallpaperInfo, WifiNetwork, WifiState,
 };
 use crate::state::AppState;
 use tauri::{AppHandle, State};
@@ -74,10 +76,25 @@ pub fn set_explorer_mode(state: State<'_, AppState>, mode: String) -> Result<She
 }
 
 #[tauri::command]
-pub async fn list_running_windows() -> Result<Vec<RunningWindow>, String> {
-    tokio::task::spawn_blocking(shell::list_running_windows)
+pub async fn list_running_windows(state: State<'_, AppState>) -> Result<Vec<RunningWindow>, String> {
+    let icon_ctx = crate::core::icons::IconCacheCtx::from_state(&state);
+    tokio::task::spawn_blocking(move || shell::list_running_windows(&icon_ctx))
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_icon_for_path(
+    state: State<'_, AppState>,
+    path: String,
+    is_dir: bool,
+) -> Result<Option<String>, String> {
+    let icon_ctx = crate::core::icons::IconCacheCtx::from_state(&state);
+    tokio::task::spawn_blocking(move || {
+        crate::core::icons::extract_icon_for_file_or_ext_ctx(&icon_ctx, &path, is_dir, 64)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -348,4 +365,257 @@ pub async fn load_custom_wallpaper(path: String) -> Result<WallpaperInfo, String
         .await
         .map_err(|e| e.to_string())?
 }
+
+// --- Connectivity: Wi-Fi, Bluetooth & Audio Output ---
+
+#[tauri::command]
+pub async fn get_connectivity_state() -> Result<ConnectivityState, String> {
+    tokio::task::spawn_blocking(connectivity::get_connectivity_state)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_wifi_enabled(enabled: bool) -> Result<WifiState, String> {
+    tokio::task::spawn_blocking(move || connectivity::set_wifi_enabled(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn scan_wifi_networks() -> Result<Vec<WifiNetwork>, String> {
+    tokio::task::spawn_blocking(connectivity::scan_wifi_networks)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn connect_wifi_network(
+    ssid: String,
+    password: Option<String>,
+) -> Result<WifiState, String> {
+    tokio::task::spawn_blocking(move || connectivity::connect_wifi_network(&ssid, password.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn disconnect_wifi() -> Result<WifiState, String> {
+    tokio::task::spawn_blocking(connectivity::disconnect_wifi)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_bluetooth_enabled(enabled: bool) -> Result<BluetoothState, String> {
+    tokio::task::spawn_blocking(move || connectivity::set_bluetooth_enabled(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn toggle_bluetooth_device(
+    address: String,
+    connect: bool,
+) -> Result<BluetoothState, String> {
+    tokio::task::spawn_blocking(move || connectivity::toggle_bluetooth_device(&address, connect))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn list_audio_output_devices() -> Result<Vec<AudioOutputDevice>, String> {
+    tokio::task::spawn_blocking(connectivity::list_audio_output_devices)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn set_default_audio_output(device_id: String) -> Result<Vec<AudioOutputDevice>, String> {
+    tokio::task::spawn_blocking(move || connectivity::set_default_audio_output(&device_id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn open_windows_settings_uri(uri: String) -> Result<(), String> {
+    connectivity::open_windows_settings_uri(&uri)
+}
+
+// --- Interactive Desktop Items ---
+
+#[tauri::command]
+pub fn get_desktop_state(state: State<'_, AppState>) -> DesktopState {
+    desktop::list_desktop_state(&state)
+}
+
+#[tauri::command]
+pub fn add_desktop_item(
+    state: State<'_, AppState>,
+    label: Option<String>,
+    target_path: String,
+    kind: Option<DesktopItemKind>,
+    app_id: Option<String>,
+) -> Result<DesktopItem, String> {
+    desktop::add_desktop_item(&state, label, target_path, kind, app_id)
+}
+
+#[tauri::command]
+pub fn add_desktop_paths(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+) -> Result<DesktopState, String> {
+    desktop::add_desktop_paths(&state, paths)
+}
+
+#[tauri::command]
+pub fn remove_desktop_item(
+    state: State<'_, AppState>,
+    id: String,
+    target_path: Option<String>,
+) -> Result<DesktopState, String> {
+    desktop::remove_desktop_item(&state, &id, target_path.as_deref())
+}
+
+#[tauri::command]
+pub fn rename_desktop_item(
+    state: State<'_, AppState>,
+    id: String,
+    new_label: String,
+) -> Result<DesktopState, String> {
+    desktop::rename_desktop_item(&state, &id, &new_label)
+}
+
+#[tauri::command]
+pub fn reorder_desktop_items(
+    state: State<'_, AppState>,
+    ordered_ids: Vec<String>,
+) -> Result<DesktopState, String> {
+    desktop::reorder_desktop_items(&state, ordered_ids)
+}
+
+#[tauri::command]
+pub fn set_desktop_settings(
+    state: State<'_, AppState>,
+    sync_windows_desktop: bool,
+    single_click_open: bool,
+) -> Result<DesktopState, String> {
+    desktop::set_desktop_settings(&state, sync_windows_desktop, single_click_open)
+}
+
+#[tauri::command]
+pub fn open_desktop_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    item: DesktopItem,
+) -> Result<OpenDesktopResult, String> {
+    desktop::open_desktop_item(&app, &state, item)
+}
+
+#[tauri::command]
+pub fn get_desktop_item_properties(
+    path: String,
+    label: String,
+    kind: DesktopItemKind,
+    is_synced_from_windows: bool,
+) -> Result<DesktopItemProperties, String> {
+    desktop::get_desktop_item_properties(&path, &label, kind, is_synced_from_windows)
+}
+
+// --- Multi-Window Integrated File Explorer ---
+
+#[tauri::command]
+pub fn open_file_explorer(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    initial_path: Option<String>,
+) -> Result<String, String> {
+    files::open_file_explorer_window(&app, &state, initial_path)
+}
+
+#[tauri::command]
+pub async fn get_file_sidebar() -> Result<FileSidebarData, String> {
+    tokio::task::spawn_blocking(files::get_file_sidebar)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn eject_removable_drive(mount_point: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || files::eject_removable_drive(&mount_point))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn list_directory(
+    state: State<'_, AppState>,
+    path: String,
+    show_hidden: bool,
+) -> Result<DirectoryListing, String> {
+    let icon_ctx = crate::core::icons::IconCacheCtx::from_state(&state);
+    tokio::task::spawn_blocking(move || files::list_directory(&icon_ctx, &path, show_hidden))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn create_folder(parent: String, name: String) -> Result<String, String> {
+    files::create_folder(&parent, &name)
+}
+
+#[tauri::command]
+pub fn create_file(parent: String, name: String) -> Result<String, String> {
+    files::create_file(&parent, &name)
+}
+
+#[tauri::command]
+pub fn rename_path(path: String, new_name: String) -> Result<String, String> {
+    files::rename_path(&path, &new_name)
+}
+
+#[tauri::command]
+pub fn check_paste_conflicts(sources: Vec<String>, dest_dir: String) -> Vec<String> {
+    files::check_paste_conflicts(&sources, &dest_dir)
+}
+
+#[tauri::command]
+pub async fn paste_files(
+    app: AppHandle,
+    sources: Vec<String>,
+    dest_dir: String,
+    cut: bool,
+    conflict_policy: String,
+) -> Result<PasteResult, String> {
+    tokio::task::spawn_blocking(move || {
+        files::paste_files(&app, sources, &dest_dir, cut, &conflict_policy)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_paths_to_trash(paths: Vec<String>, permanent: bool) -> Result<usize, String> {
+    tokio::task::spawn_blocking(move || files::delete_paths_to_trash(paths, permanent))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn empty_recycle_bin() -> Result<(), String> {
+    tokio::task::spawn_blocking(files::empty_recycle_bin)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn open_path_default(path: String) -> Result<(), String> {
+    files::open_path_default(&path)
+}
+
+#[tauri::command]
+pub fn open_terminal_at(path: String) -> Result<(), String> {
+    files::open_terminal_at(&path)
+}
+
 

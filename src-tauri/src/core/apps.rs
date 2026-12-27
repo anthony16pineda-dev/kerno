@@ -330,6 +330,21 @@ fn scan_epic_games() -> Vec<AppEntry> {
             .get("InstallLocation")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
+        let launch_exe = val
+            .get("LaunchExecutable")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string());
+        let icon_hint = match (&install_loc, &launch_exe) {
+            (Some(loc), Some(exe)) if !exe.trim().is_empty() => {
+                let candidate = PathBuf::from(loc).join(exe);
+                if candidate.exists() {
+                    Some(candidate.to_string_lossy().to_string())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
 
         results.push(AppEntry {
             id: make_stable_id("epic", app_name),
@@ -338,7 +353,7 @@ fn scan_epic_games() -> Vec<AppEntry> {
                 "com.epicgames.launcher://apps/{app_name}?action=launch&silent=true"
             ),
             args: None,
-            working_dir: install_loc,
+            working_dir: icon_hint.or(install_loc),
             source: AppSource::Epic,
             category: "Juegos".to_string(),
             favorite: false,
@@ -482,91 +497,40 @@ fn scan_xbox_uwp_apps() -> Vec<AppEntry> {
     Vec::new()
 }
 
-/// Extracts and caches real native PNG icons for .exe and .lnk applications in a single fast Windows batch pass.
-#[cfg(windows)]
+/// Extracts and caches real native high-res PNG icons for .exe, .lnk, UWP/Xbox, and Epic apps using core::icons.
 fn populate_native_icons(state: &AppState, apps: &mut [AppEntry]) {
-    let cache_dir = state.data_dir.join("icon-cache");
-    let _ = fs::create_dir_all(&cache_dir);
-
-    let mut to_extract: Vec<serde_json::Value> = Vec::new();
-
+    let ctx = crate::core::icons::IconCacheCtx::from_state(state);
     for app in apps.iter_mut() {
         if app.icon_data_url.is_some() {
             continue;
         }
-        let png_path = cache_dir.join(format!("{}.png", app.id));
-        if png_path.exists() {
-            app.icon_data_url = crate::core::shell::encode_image_as_data_url(&png_path, 512 * 1024);
-            continue;
-        }
-        let lower = app.executable.to_lowercase();
-        if (lower.ends_with(".exe") || lower.ends_with(".lnk")) && Path::new(&app.executable).exists() {
-            if to_extract.len() < 80 {
-                to_extract.push(serde_json::json!({
-                    "id": app.id,
-                    "src": app.executable,
-                    "out": png_path.to_string_lossy().to_string()
-                }));
+        let target = if app.source == AppSource::Epic {
+            if let Some(ref wd) = app.working_dir {
+                let lower_wd = wd.to_lowercase();
+                if lower_wd.ends_with(".exe") {
+                    wd.as_str()
+                } else {
+                    app.executable.as_str()
+                }
+            } else {
+                app.executable.as_str()
             }
-        }
-    }
+        } else {
+            app.executable.as_str()
+        };
 
-    if to_extract.is_empty() {
-        return;
-    }
+        let lower = target.to_lowercase();
+        let supported = lower.ends_with(".exe")
+            || lower.ends_with(".lnk")
+            || lower.ends_with(".ico")
+            || lower.ends_with(".url")
+            || lower.starts_with("shell:appsfolder\\");
 
-    let manifest_path = std::env::temp_dir().join("kerno_icon_jobs.json");
-    if let Ok(json) = serde_json::to_string(&to_extract) {
-        if fs::write(&manifest_path, json).is_ok() {
-            let ps_script = format!(
-                r#"
-Add-Type -AssemblyName System.Drawing
-$shell = New-Object -ComObject WScript.Shell
-$jobs = Get-Content -Raw -Encoding UTF8 '{}' | ConvertFrom-Json
-foreach ($j in $jobs) {{
-  try {{
-    $target = $j.src
-    if ($target -like '*.lnk') {{
-      $sc = $shell.CreateShortcut($target)
-      if ($sc.TargetPath -and (Test-Path $sc.TargetPath)) {{
-        $target = $sc.TargetPath
-      }}
-    }}
-    $ico = [System.Drawing.Icon]::ExtractAssociatedIcon($target)
-    if ($ico) {{
-      $bmp = $ico.ToBitmap()
-      $bmp.Save($j.out, [System.Drawing.Imaging.ImageFormat]::Png)
-      $bmp.Dispose()
-      $ico.Dispose()
-    }}
-  }} catch {{}}
-}}
-"#,
-                manifest_path.to_string_lossy().replace('\'', "''")
-            );
-
-            let _ = Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", &ps_script])
-                .creation_flags(CREATE_NO_WINDOW)
-                .output();
-            let _ = fs::remove_file(&manifest_path);
-        }
-    }
-
-    // Load newly extracted cached PNGs
-    for app in apps.iter_mut() {
-        if app.icon_data_url.is_none() {
-            let png_path = cache_dir.join(format!("{}.png", app.id));
-            if png_path.exists() {
-                app.icon_data_url =
-                    crate::core::shell::encode_image_as_data_url(&png_path, 512 * 1024);
-            }
+        if supported {
+            app.icon_data_url = crate::core::icons::get_cached_icon_data_url_ctx(&ctx, target, 64);
         }
     }
 }
-
-#[cfg(not(windows))]
-fn populate_native_icons(_state: &AppState, _apps: &mut [AppEntry]) {}
 
 /// Scans all supported sources (Start Menu, Steam, Epic, GOG, Xbox/UWP) and merges user manual apps + profiles + native icons.
 pub fn scan_installed_apps(state: &AppState) -> Vec<AppEntry> {
@@ -596,16 +560,16 @@ pub fn scan_installed_apps(state: &AppState) -> Vec<AppEntry> {
     let mut seen = HashSet::new();
     apps.retain(|a| seen.insert(a.id.clone()));
 
-    // Populate real cached native icons on Windows 11
-    populate_native_icons(state, &mut apps);
-
-    // Sort: favorites first, then most launched, then alphabetically
+    // Sort favorites and most launched FIRST before extracting icons
     apps.sort_by(|a, b| {
         b.favorite
             .cmp(&a.favorite)
             .then_with(|| b.launch_count.cmp(&a.launch_count))
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
+
+    // Populate real cached native icons on Windows 11 (no arbitrary <80 cap)
+    populate_native_icons(state, &mut apps);
 
     apps
 }
@@ -750,7 +714,7 @@ pub fn launch_app(app_handle: &AppHandle, state: &AppState, entry: AppEntry) -> 
         } else {
             let mut cmd = Command::new(exec);
             if let Some(ref wd) = entry.working_dir {
-                if Path::new(wd).exists() {
+                if Path::new(wd).is_dir() {
                     cmd.current_dir(wd);
                 }
             }

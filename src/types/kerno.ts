@@ -33,6 +33,153 @@ export interface SystemControlsState {
   brightnessSupported: boolean;
   battery: BatteryInfo;
   wifi: WifiInfo;
+  bluetoothEnabled?: boolean;
+  activeAudioDevice?: string | null;
+}
+
+export interface WifiNetwork {
+  ssid: string;
+  signalPercent: number;
+  secured: boolean;
+  connected: boolean;
+  known: boolean;
+  auth: string;
+}
+
+export interface WifiState {
+  available: boolean;
+  enabled: boolean;
+  connected: boolean;
+  ssid: string | null;
+  signalPercent: number;
+  interfaceName: string | null;
+}
+
+export interface BluetoothDevice {
+  id: string;
+  name: string;
+  address: string;
+  deviceType: 'audio' | 'input' | 'phone' | 'gamepad' | 'other' | string;
+  connected: boolean;
+  paired: boolean;
+  batteryPercent: number | null;
+}
+
+export interface BluetoothState {
+  available: boolean;
+  enabled: boolean;
+  devices: BluetoothDevice[];
+}
+
+export interface AudioOutputDevice {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  deviceType: 'speakers' | 'headphones' | 'hdmi' | 'usb' | 'other' | string;
+}
+
+export interface ConnectivityState {
+  wifi: WifiState;
+  bluetooth: BluetoothState;
+  audioOutputs: AudioOutputDevice[];
+}
+
+export type DesktopItemKind = 'app' | 'file' | 'folder';
+
+export interface DesktopItem {
+  id: string;
+  label: string;
+  targetPath: string;
+  kind: DesktopItemKind;
+  appId?: string | null;
+  positionIndex: number;
+  isSyncedFromWindows: boolean;
+  iconDataUrl?: string | null;
+  extension?: string | null;
+}
+
+export interface DesktopState {
+  syncWindowsDesktop: boolean;
+  singleClickOpen: boolean;
+  windowsDesktopPath: string | null;
+  items: DesktopItem[];
+}
+
+export interface DesktopItemProperties {
+  label: string;
+  path: string;
+  kind: DesktopItemKind;
+  sizeBytes: number;
+  modified: string | null;
+  created: string | null;
+  extension: string | null;
+  itemCount: number | null;
+  isSyncedFromWindows: boolean;
+}
+
+export interface OpenDesktopResult {
+  action: 'opened' | 'open_folder' | string;
+  path: string;
+  message: string;
+}
+
+export interface QuickAccessPlace {
+  id: string;
+  label: string;
+  path: string;
+  icon: string;
+}
+
+export interface DriveInfo {
+  name: string;
+  mountPoint: string;
+  driveType: 'fixed' | 'removable' | 'network' | string;
+  totalBytes: number;
+  freeBytes: number;
+  isRemovable: boolean;
+}
+
+export interface FileSidebarData {
+  quickAccess: QuickAccessPlace[];
+  drives: DriveInfo[];
+  recycleBinCount: number;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  sizeBytes: number;
+  modified: string | null;
+  extension: string | null;
+  hidden: boolean;
+  iconDataUrl?: string | null;
+  originalLocation?: string | null;
+}
+
+export interface DirectoryListing {
+  path: string;
+  parentPath: string | null;
+  entries: FileEntry[];
+  totalItems: number;
+  isRecycleBin: boolean;
+}
+
+export interface FileTransferProgress {
+  operationId: string;
+  op: 'copy' | 'move' | string;
+  currentItem: string;
+  completedItems: number;
+  totalItems: number;
+  bytesDone: number;
+  totalBytes: number;
+  done: boolean;
+}
+
+export interface PasteResult {
+  copiedOrMoved: number;
+  skipped: number;
+  errors: string[];
 }
 
 export interface RunningWindow {
@@ -41,6 +188,8 @@ export interface RunningWindow {
   title: string;
   processName: string;
   memoryMb: number;
+  executable?: string | null;
+  iconDataUrl?: string | null;
 }
 
 export interface ShellStatus {

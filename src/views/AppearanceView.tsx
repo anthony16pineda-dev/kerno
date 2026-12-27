@@ -8,8 +8,11 @@ import type { AppearanceConfig, WallpaperInfo } from '../types/kerno';
 interface AppearanceViewProps {
   appearance: AppearanceConfig;
   windowsWallpaper: WallpaperInfo | null;
+  syncWindowsDesktop?: boolean;
+  singleClickOpen?: boolean;
   onUpdate: (next: AppearanceConfig) => void;
   onPickCustomWallpaper: (path: string) => void;
+  onUpdateDesktopSettings?: (syncWindowsDesktop: boolean, singleClickOpen: boolean) => void;
 }
 
 const PRESETS = WALLPAPER_PRESETS;
@@ -17,8 +20,11 @@ const PRESETS = WALLPAPER_PRESETS;
 export const AppearanceView: React.FC<AppearanceViewProps> = ({
   appearance,
   windowsWallpaper,
+  syncWindowsDesktop = false,
+  singleClickOpen = false,
   onUpdate,
   onPickCustomWallpaper,
+  onUpdateDesktopSettings,
 }) => {
   const handleChooseImage = async () => {
     if (!isTauriRuntime()) {
@@ -261,6 +267,56 @@ export const AppearanceView: React.FC<AppearanceViewProps> = ({
             />
           </button>
         </div>
+
+        {onUpdateDesktopSettings && (
+          <>
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
+              <div>
+                <div className="text-[13px] font-medium">Sincronizar Escritorio real de Windows</div>
+                <div className="text-[11.5px] text-[var(--os-text-secondary)]">
+                  Muestra también los archivos y accesos directos de tu carpeta Desktop de Windows.
+                </div>
+              </div>
+              <button
+                id="toggle-sync-win-desktop"
+                type="button"
+                onClick={() => onUpdateDesktopSettings(!syncWindowsDesktop, singleClickOpen)}
+                className={`relative h-[22px] w-10 shrink-0 rounded-full transition-colors ${
+                  syncWindowsDesktop ? 'bg-[var(--os-accent)]' : 'bg-[var(--os-control-hover)]'
+                }`}
+              >
+                <span
+                  className={`block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform ${
+                    syncWindowsDesktop ? 'translate-x-[20px]' : 'translate-x-[2px]'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 px-4 py-3">
+              <div>
+                <div className="text-[13px] font-medium">Abrir iconos del escritorio con un solo clic</div>
+                <div className="text-[11.5px] text-[var(--os-text-secondary)]">
+                  Desactivado usa doble clic clásico estilo Windows y macOS.
+                </div>
+              </div>
+              <button
+                id="toggle-single-click-desktop"
+                type="button"
+                onClick={() => onUpdateDesktopSettings(syncWindowsDesktop, !singleClickOpen)}
+                className={`relative h-[22px] w-10 shrink-0 rounded-full transition-colors ${
+                  singleClickOpen ? 'bg-[var(--os-accent)]' : 'bg-[var(--os-control-hover)]'
+                }`}
+              >
+                <span
+                  className={`block h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-transform ${
+                    singleClickOpen ? 'translate-x-[20px]' : 'translate-x-[2px]'
+                  }`}
+                />
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

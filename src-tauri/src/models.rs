@@ -43,6 +43,212 @@ pub struct SystemControlsState {
     pub brightness_supported: bool,
     pub battery: BatteryInfo,
     pub wifi: WifiInfo,
+    #[serde(default)]
+    pub bluetooth_enabled: bool,
+    #[serde(default)]
+    pub active_audio_device: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub signal_percent: u8,
+    pub secured: bool,
+    pub connected: bool,
+    pub known: bool,
+    pub auth: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WifiState {
+    pub available: bool,
+    pub enabled: bool,
+    pub connected: bool,
+    pub ssid: Option<String>,
+    pub signal_percent: u8,
+    pub interface_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BluetoothDevice {
+    pub id: String,
+    pub name: String,
+    pub address: String,
+    pub device_type: String, // "audio" | "input" | "phone" | "gamepad" | "other"
+    pub connected: bool,
+    pub paired: bool,
+    pub battery_percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BluetoothState {
+    pub available: bool,
+    pub enabled: bool,
+    pub devices: Vec<BluetoothDevice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioOutputDevice {
+    pub id: String,
+    pub name: String,
+    pub is_default: bool,
+    pub device_type: String, // "speakers" | "headphones" | "hdmi" | "usb" | "other"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectivityState {
+    pub wifi: WifiState,
+    pub bluetooth: BluetoothState,
+    pub audio_outputs: Vec<AudioOutputDevice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DesktopItemKind {
+    App,
+    File,
+    Folder,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopItem {
+    pub id: String,
+    pub label: String,
+    pub target_path: String,
+    pub kind: DesktopItemKind,
+    #[serde(default)]
+    pub app_id: Option<String>,
+    pub position_index: usize,
+    #[serde(default)]
+    pub is_synced_from_windows: bool,
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
+    #[serde(default)]
+    pub extension: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopConfig {
+    pub sync_windows_desktop: bool,
+    pub single_click_open: bool,
+    #[serde(default)]
+    pub hidden_synced_paths: Vec<String>,
+    #[serde(default)]
+    pub items: Vec<DesktopItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopState {
+    pub sync_windows_desktop: bool,
+    pub single_click_open: bool,
+    pub windows_desktop_path: Option<String>,
+    pub items: Vec<DesktopItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopItemProperties {
+    pub label: String,
+    pub path: String,
+    pub kind: DesktopItemKind,
+    pub size_bytes: u64,
+    pub modified: Option<String>,
+    pub created: Option<String>,
+    pub extension: Option<String>,
+    pub item_count: Option<u64>,
+    pub is_synced_from_windows: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenDesktopResult {
+    pub action: String, // "opened" | "open_folder"
+    pub path: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickAccessPlace {
+    pub id: String,
+    pub label: String,
+    pub path: String,
+    pub icon: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveInfo {
+    pub name: String,
+    pub mount_point: String,
+    pub drive_type: String, // "fixed" | "removable" | "network"
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub is_removable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSidebarData {
+    pub quick_access: Vec<QuickAccessPlace>,
+    pub drives: Vec<DriveInfo>,
+    pub recycle_bin_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub modified: Option<String>,
+    pub extension: Option<String>,
+    pub hidden: bool,
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
+    #[serde(default)]
+    pub original_location: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectoryListing {
+    pub path: String,
+    pub parent_path: Option<String>,
+    pub entries: Vec<FileEntry>,
+    pub total_items: usize,
+    pub is_recycle_bin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileTransferProgress {
+    pub operation_id: String,
+    pub op: String, // "copy" | "move"
+    pub current_item: String,
+    pub completed_items: usize,
+    pub total_items: usize,
+    pub bytes_done: u64,
+    pub total_bytes: u64,
+    pub done: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasteResult {
+    pub copied_or_moved: usize,
+    pub skipped: usize,
+    pub errors: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,6 +259,10 @@ pub struct RunningWindow {
     pub title: String,
     pub process_name: String,
     pub memory_mb: u64,
+    #[serde(default)]
+    pub executable: Option<String>,
+    #[serde(default)]
+    pub icon_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

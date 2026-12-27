@@ -893,7 +893,7 @@ pub fn scan_duplicates(
 }
 
 #[cfg(windows)]
-fn send_file_to_recycle_bin(path: &Path) -> Result<(), String> {
+pub(crate) fn send_file_to_recycle_bin(path: &Path) -> Result<(), String> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
@@ -927,8 +927,12 @@ fn send_file_to_recycle_bin(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn send_file_to_recycle_bin(path: &Path) -> Result<(), String> {
-    fs::remove_file(path).map_err(|e| e.to_string())
+pub(crate) fn send_file_to_recycle_bin(path: &Path) -> Result<(), String> {
+    if path.is_dir() {
+        fs::remove_dir_all(path).map_err(|e| e.to_string())
+    } else {
+        fs::remove_file(path).map_err(|e| e.to_string())
+    }
 }
 
 /// Safely deletes selected duplicate files (sending to Windows Recycle Bin by default).

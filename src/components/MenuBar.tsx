@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Battery,
   BatteryCharging,
+  Bluetooth,
   LogOut,
   Maximize2,
   Minus,
@@ -249,12 +250,21 @@ export const MenuBar: React.FC<MenuBarProps> = ({
           title="Abrir Centro de Control"
         >
           {/* Wi-Fi */}
-          <span title={controls?.wifi.ssid ?? 'Sin Wi-Fi'}>
+          <span title={controls?.wifi.connected ? `${controls.wifi.ssid ?? 'Wi-Fi'} (${controls.wifi.signalPercent}%)` : 'Sin Wi-Fi'}>
             {controls?.wifi.connected ? (
               <Wifi className="h-3.5 w-3.5" />
             ) : (
               <WifiOff className="h-3.5 w-3.5 opacity-55" />
             )}
+          </span>
+
+          {/* Bluetooth */}
+          <span title={controls?.bluetoothEnabled ? 'Bluetooth activado' : 'Bluetooth desactivado'}>
+            <Bluetooth
+              className={`h-3.5 w-3.5 ${
+                controls?.bluetoothEnabled ? 'opacity-95' : 'opacity-40'
+              }`}
+            />
           </span>
 
           {/* Battery + AC/DC */}

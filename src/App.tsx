@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pin, PinOff, Play, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import { AddAppModal } from './components/AddAppModal';
+import { AddDesktopItemModal } from './components/AddDesktopItemModal';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ControlCenter } from './components/ControlCenter';
+import { DesktopCanvas } from './components/DesktopCanvas';
 import { DesktopWidgets } from './components/DesktopWidgets';
 import { Dock } from './components/Dock';
 import { HardwareOsd } from './components/HardwareOsd';
@@ -17,6 +19,8 @@ import type {
   AppEntry,
   AppProfile,
   AppearanceConfig,
+  DesktopItem,
+  DesktopState,
   DiskAnalysisResult,
   DuplicateScanResult,
   HardwareOsdEvent,
@@ -40,6 +44,7 @@ import type {
 import { formatBytes } from './utils/format';
 import { WALLPAPER_URLS } from './constants/wallpapers';
 import { AppearanceView } from './views/AppearanceView';
+import { FileExplorerWindow } from './views/FileExplorerWindow';
 import { PowerView } from './views/PowerView';
 import { RamView } from './views/RamView';
 import { SettingsView } from './views/SettingsView';
@@ -122,6 +127,16 @@ export const App: React.FC = () => {
   const [appModalOpen, setAppModalOpen] = useState(false);
   const [editingApp, setEditingApp] = useState<AppEntry | null>(null);
 
+  // Interactive Desktop
+  const [desktopState, setDesktopState] = useState<DesktopState | null>(null);
+  const [desktopModalOpen, setDesktopModalOpen] = useState(false);
+
+  // Multi-window File Explorer (simulated floating windows in browser preview; native WebviewWindows in Tauri)
+  const [simExplorerWindows, setSimExplorerWindows] = useState<
+    Array<{ id: string; initialPath?: string; zIndex: number }>
+  >([]);
+  const explorerZRef = useRef(46);
+
   // RAM
   const [ramOverview, setRamOverview] = useState<RamOverview | null>(null);
   const [lastRamPurge, setLastRamPurge] = useState<RamPurgeResult | null>(null);
@@ -197,7 +212,15 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (e.code === 'Space' && !inInput && !settingsOpen && !appModalOpen && !confirmState) {
+      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'e' && !isTauriRuntime()) {
+        e.preventDefault();
+        const id = `sim_exp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+        explorerZRef.current += 1;
+        setSimExplorerWindows((prev) => [...prev, { id, zIndex: explorerZRef.current }]);
+        return;
+      }
+
+      if (e.code === 'Space' && !inInput && !settingsOpen && !appModalOpen && !confirmState && simExplorerWindows.length === 0) {
         e.preventDefault();
         setControlCenterOpen(false);
         setAppContextMenu(null);
@@ -215,7 +238,29 @@ export const App: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('click', onGlobalClick);
     };
-  }, [appContextMenu, controlCenterOpen, launchpadOpen, settingsOpen, appModalOpen, confirmState]);
+  }, [appContextMenu, controlCenterOpen, launchpadOpen, settingsOpen, appModalOpen, confirmState, simExplorerWindows.length]);
+
+  const handleOpenFileExplorer = useCallback(
+    async (initialPath?: string) => {
+      setControlCenterOpen(false);
+      setLaunchpadOpen(false);
+      if (isTauriRuntime() && !isSimulationMode()) {
+        try {
+          await kernoApi.openFileExplorer(initialPath);
+        } catch (e) {
+          pushToast('Error abriendo Explorador', String(e), 'danger');
+        }
+        return;
+      }
+      const id = `sim_exp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+      explorerZRef.current += 1;
+      setSimExplorerWindows((prev) => [
+        ...prev,
+        { id, initialPath, zIndex: explorerZRef.current },
+      ]);
+    },
+    [pushToast],
+  );
 
   const refreshCore = useCallback(async () => {
     try {
@@ -292,6 +337,14 @@ export const App: React.FC = () => {
     }
   }, []);
 
+  const refreshDesktop = useCallback(async () => {
+    try {
+      setDesktopState(await kernoApi.getDesktopState());
+    } catch {
+      // ignore
+    }
+  }, []);
+
   // Initial load + 3-second lightweight background telemetry
   useEffect(() => {
     void (async () => {
@@ -316,12 +369,13 @@ export const App: React.FC = () => {
     void refreshRam();
     void refreshPower();
     void refreshSafety();
+    void refreshDesktop();
 
     const timer = window.setInterval(() => {
       void refreshCore();
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [refreshCore, refreshApps, refreshRam, refreshPower, refreshSafety]);
+  }, [refreshCore, refreshApps, refreshRam, refreshPower, refreshSafety, refreshDesktop]);
 
   // Lazy load section data when SettingsWindow opens
   useEffect(() => {
@@ -650,14 +704,98 @@ export const App: React.FC = () => {
         onPowerAction={handlePowerAction}
       />
 
-      {/* Clean Desktop Surface (100% empty by default!) */}
-      <main
-        onClick={() => {
-          if (controlCenterOpen) setControlCenterOpen(false);
-          if (appContextMenu) setAppContextMenu(null);
-        }}
-        className="relative z-10 flex-1"
-      >
+      {/* Interactive Desktop Surface */}
+      <main className="relative z-10 flex-1 overflow-hidden">
+        <DesktopCanvas
+          state={desktopState}
+          onDismissOverlays={() => {
+            if (controlCenterOpen) setControlCenterOpen(false);
+            if (appContextMenu) setAppContextMenu(null);
+          }}
+          onOpenItem={async (item: DesktopItem) => {
+            try {
+              const res = await kernoApi.openDesktopItem(item);
+              if (res.action === 'open_folder') {
+                await handleOpenFileExplorer(res.path);
+              } else {
+                pushToast(item.label, res.message, 'success');
+              }
+            } catch (e) {
+              pushToast(`No se pudo abrir ${item.label}`, String(e), 'danger');
+            }
+          }}
+          onOpenLocation={(path) => {
+            void handleOpenFileExplorer(path);
+          }}
+          onAddPaths={async (paths) => {
+            try {
+              const next = await kernoApi.addDesktopPaths(paths);
+              setDesktopState(next);
+              pushToast(
+                'Agregado al escritorio',
+                paths.length === 1 ? paths[0].split(/[\\/]/).pop() : `${paths.length} elementos fijados`,
+                'success',
+              );
+            } catch (e) {
+              pushToast('Error fijando elementos', String(e), 'danger');
+            }
+          }}
+          onRemoveItem={async (item) => {
+            try {
+              const next = await kernoApi.removeDesktopItem(item.id, item.targetPath);
+              setDesktopState(next);
+              pushToast(
+                item.isSyncedFromWindows ? 'Ocultado del escritorio' : 'Quitado del escritorio',
+                'El archivo original permanece intacto en el disco.',
+                'info',
+              );
+            } catch (e) {
+              pushToast('Error quitando elemento', String(e), 'danger');
+            }
+          }}
+          onRenameItem={async (id, newLabel) => {
+            try {
+              setDesktopState(await kernoApi.renameDesktopItem(id, newLabel));
+              pushToast('Etiqueta actualizada', newLabel, 'success');
+            } catch (e) {
+              pushToast('Error renombrando etiqueta', String(e), 'danger');
+            }
+          }}
+          onReorderItems={async (orderedIds) => {
+            try {
+              setDesktopState(await kernoApi.reorderDesktopItems(orderedIds));
+            } catch {
+              // ignore
+            }
+          }}
+          onToggleSyncWindows={async () => {
+            const nextSync = !(desktopState?.syncWindowsDesktop ?? false);
+            const next = await kernoApi.setDesktopSettings(
+              nextSync,
+              desktopState?.singleClickOpen ?? false,
+            );
+            setDesktopState(next);
+            pushToast(
+              nextSync ? 'Escritorio de Windows sincronizado' : 'Sincronización oculta',
+              undefined,
+              'info',
+            );
+          }}
+          onRequestAddModal={() => setDesktopModalOpen(true)}
+          onOpenExplorer={() => {
+            void handleOpenFileExplorer();
+          }}
+          onOpenAppearance={() => handleOpenSettings('appearance')}
+          onLoadProperties={(item) =>
+            kernoApi.getDesktopItemProperties(
+              item.targetPath,
+              item.label,
+              item.kind,
+              item.isSyncedFromWindows,
+            )
+          }
+        />
+
         {appearance.showDesktopWidgets && !launchpadOpen && !settingsOpen && (
           <DesktopWidgets
             metrics={metrics}
@@ -700,6 +838,8 @@ export const App: React.FC = () => {
         onPurgeRam={handlePurgeRam}
         onOpenSettingsSection={(sec) => handleOpenSettings(sec)}
         onSimulateChargerToggle={handleSimulateChargerToggle}
+        onControlsRefresh={() => void refreshCore()}
+        onNotify={pushToast}
       />
 
       {/* Full-Screen macOS Launchpad Overlay */}
@@ -863,8 +1003,15 @@ export const App: React.FC = () => {
           <AppearanceView
             appearance={appearance}
             windowsWallpaper={windowsWallpaper}
+            syncWindowsDesktop={desktopState?.syncWindowsDesktop ?? false}
+            singleClickOpen={desktopState?.singleClickOpen ?? false}
             onUpdate={handleUpdateAppearance}
             onPickCustomWallpaper={handlePickCustomWallpaper}
+            onUpdateDesktopSettings={async (syncWin, singleClick) => {
+              const next = await kernoApi.setDesktopSettings(syncWin, singleClick);
+              setDesktopState(next);
+              pushToast('Preferencias de escritorio actualizadas', undefined, 'success');
+            }}
           />
         )}
 
@@ -967,6 +1114,27 @@ export const App: React.FC = () => {
         )}
       </SettingsWindow>
 
+      {/* Multi-Window File Explorer instances (Simulation Mode) */}
+      {simExplorerWindows.map((win, idx) => (
+        <FileExplorerWindow
+          key={win.id}
+          initialPath={win.initialPath}
+          windowIndex={idx}
+          zIndex={win.zIndex}
+          onFocus={() => {
+            explorerZRef.current += 1;
+            const nextZ = explorerZRef.current;
+            setSimExplorerWindows((prev) =>
+              prev.map((w) => (w.id === win.id ? { ...w, zIndex: nextZ } : w)),
+            );
+          }}
+          onClose={() => setSimExplorerWindows((prev) => prev.filter((w) => w.id !== win.id))}
+          onOpenNewWindow={(p) => void handleOpenFileExplorer(p)}
+          onPinnedToDesktop={() => void refreshDesktop()}
+          onNotify={pushToast}
+        />
+      ))}
+
       {/* Floating macOS Liquid Glass Dock */}
       <Dock
         pinnedApps={pinnedApps}
@@ -974,6 +1142,7 @@ export const App: React.FC = () => {
         shellStatus={shellStatus}
         launchpadOpen={launchpadOpen}
         settingsOpen={settingsOpen}
+        explorerOpen={simExplorerWindows.length > 0}
         magnificationEnabled={appearance.dockMagnification}
         cleaningStorage={cleaningStorage}
         onToggleLaunchpad={() => {
@@ -981,6 +1150,7 @@ export const App: React.FC = () => {
           setSettingsOpen(false);
           setLaunchpadOpen((v) => !v);
         }}
+        onOpenExplorer={() => void handleOpenFileExplorer()}
         onLaunchApp={handleLaunchApp}
         onAppContextMenu={handleAppContextMenu}
         onFocusWindow={(hwnd) => void kernoApi.focusWindow(hwnd)}
@@ -1047,6 +1217,29 @@ export const App: React.FC = () => {
 
           <button
             type="button"
+            onClick={async () => {
+              const target = appContextMenu.app;
+              setAppContextMenu(null);
+              try {
+                await kernoApi.addDesktopItem(target.executable, {
+                  label: target.name,
+                  kind: 'app',
+                  appId: target.id,
+                });
+                await refreshDesktop();
+                pushToast('Fijado en el escritorio', target.name, 'success');
+              } catch (e) {
+                pushToast('Error fijando app', String(e), 'danger');
+              }
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-[var(--os-accent)] hover:text-white transition-colors"
+          >
+            <Pin className="h-3.5 w-3.5" />
+            <span>Fijar en el escritorio</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               const target = appContextMenu.app;
               setAppContextMenu(null);
@@ -1086,10 +1279,24 @@ export const App: React.FC = () => {
         open={appModalOpen}
         editingApp={editingApp}
         onClose={() => setAppModalOpen(false)}
-        onAddApp={async (input: AddAppInput) => {
+        onAddApp={async (input: AddAppInput, pinToDesktop?: boolean) => {
           const created = await kernoApi.addManualApp(input);
+          if (pinToDesktop) {
+            await kernoApi.addDesktopItem(created.executable, {
+              label: created.name,
+              kind: 'app',
+              appId: created.id,
+            });
+            await refreshDesktop();
+          }
           await refreshApps();
-          pushToast('Aplicación agregada', `${created.name} lista en el Launchpad.`, 'success');
+          pushToast(
+            'Aplicación agregada',
+            pinToDesktop
+              ? `${created.name} añadida al Launchpad y al escritorio.`
+              : `${created.name} lista en el Launchpad.`,
+            'success',
+          );
         }}
         onSaveProfile={async (appId: string, favorite: boolean, profile: AppProfile) => {
           await kernoApi.updateAppProfile(appId, favorite, profile);
@@ -1100,6 +1307,18 @@ export const App: React.FC = () => {
           await kernoApi.removeManualApp(appId);
           await refreshApps();
           pushToast('Aplicación eliminada', undefined, 'info');
+        }}
+      />
+
+      {/* Add Desktop Item Modal (Apps / Documents / Folders) */}
+      <AddDesktopItemModal
+        open={desktopModalOpen}
+        apps={apps}
+        onClose={() => setDesktopModalOpen(false)}
+        onAdd={async (targetPath, opts) => {
+          await kernoApi.addDesktopItem(targetPath, opts);
+          await refreshDesktop();
+          pushToast('Fijado en el escritorio', opts?.label ?? targetPath.split(/[\\/]/).pop(), 'success');
         }}
       />
 

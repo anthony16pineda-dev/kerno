@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AppWindow,
   Clapperboard,
@@ -87,19 +87,26 @@ export const AppSquircleIcon: React.FC<AppSquircleIconProps> = ({
   size = 56,
   className = '',
 }) => {
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [iconDataUrl]);
+
   const radius = Math.round(size * 0.235);
 
-  if (iconDataUrl) {
+  if (iconDataUrl && !imgError) {
     return (
       <div
         style={{ width: size, height: size, borderRadius: radius }}
-        className={`relative flex shrink-0 items-center justify-center overflow-hidden bg-white/15 backdrop-blur-md shadow-[0_8px_20px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.28)] ${className}`}
+        className={`relative flex shrink-0 items-center justify-center overflow-hidden bg-white/10 backdrop-blur-md shadow-[0_8px_20px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.22)] ${className}`}
       >
         <img
           src={iconDataUrl}
           alt={name}
           draggable={false}
-          className="h-[74%] w-[74%] object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.25)]"
+          onError={() => setImgError(true)}
+          className="h-[82%] w-[82%] object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,0.25)]"
         />
       </div>
     );

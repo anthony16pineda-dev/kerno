@@ -4,10 +4,22 @@ import type {
   AppEntry,
   AppProfile,
   AppearanceConfig,
+  AudioOutputDevice,
+  BluetoothState,
+  ConnectivityState,
+  DesktopItem,
+  DesktopItemKind,
+  DesktopItemProperties,
+  DesktopState,
+  DirectoryListing,
   DiskAnalysisResult,
   DuplicateDeleteResult,
   DuplicateScanResult,
+  FileSidebarData,
+  FileTransferProgress,
   LaunchResult,
+  OpenDesktopResult,
+  PasteResult,
   PowerProfileConfig,
   PowerState,
   RamOverview,
@@ -24,6 +36,8 @@ import type {
   SystemControlsState,
   SystemMetrics,
   WallpaperInfo,
+  WifiNetwork,
+  WifiState,
 } from '../types/kerno';
 import { mockEngine } from './mockEngine';
 
@@ -92,6 +106,9 @@ export const kernoApi = {
 
   listRunningWindows: () =>
     call<RunningWindow[]>('list_running_windows', undefined, () => mockEngine.listRunningWindows()),
+
+  getIconForPath: (path: string, isDir: boolean) =>
+    call<string | null>('get_icon_for_path', { path, isDir }, async () => null),
 
   focusWindow: (hwnd: number) =>
     call<void>('focus_window', { hwnd }, () => mockEngine.focusWindow(hwnd)),
@@ -243,4 +260,160 @@ export const kernoApi = {
     call<WallpaperInfo>('load_custom_wallpaper', { path }, () =>
       mockEngine.loadCustomWallpaper(path),
     ),
+
+  // Connectivity: Wi-Fi, Bluetooth & Audio Output
+  getConnectivityState: () =>
+    call<ConnectivityState>('get_connectivity_state', undefined, () =>
+      mockEngine.getConnectivityState(),
+    ),
+
+  setWifiEnabled: (enabled: boolean) =>
+    call<WifiState>('set_wifi_enabled', { enabled }, () => mockEngine.setWifiEnabled(enabled)),
+
+  scanWifiNetworks: () =>
+    call<WifiNetwork[]>('scan_wifi_networks', undefined, () => mockEngine.scanWifiNetworks()),
+
+  connectWifiNetwork: (ssid: string, password?: string | null) =>
+    call<WifiState>('connect_wifi_network', { ssid, password: password ?? null }, () =>
+      mockEngine.connectWifiNetwork(ssid, password),
+    ),
+
+  disconnectWifi: () =>
+    call<WifiState>('disconnect_wifi', undefined, () => mockEngine.disconnectWifi()),
+
+  setBluetoothEnabled: (enabled: boolean) =>
+    call<BluetoothState>('set_bluetooth_enabled', { enabled }, () =>
+      mockEngine.setBluetoothEnabled(enabled),
+    ),
+
+  toggleBluetoothDevice: (address: string, connect: boolean) =>
+    call<BluetoothState>('toggle_bluetooth_device', { address, connect }, () =>
+      mockEngine.toggleBluetoothDevice(address, connect),
+    ),
+
+  listAudioOutputDevices: () =>
+    call<AudioOutputDevice[]>('list_audio_output_devices', undefined, () =>
+      mockEngine.listAudioOutputDevices(),
+    ),
+
+  setDefaultAudioOutput: (deviceId: string) =>
+    call<AudioOutputDevice[]>('set_default_audio_output', { deviceId }, () =>
+      mockEngine.setDefaultAudioOutput(deviceId),
+    ),
+
+  openWindowsSettingsUri: (uri: string) =>
+    call<void>('open_windows_settings_uri', { uri }, () => mockEngine.openWindowsSettingsUri(uri)),
+
+  // Interactive Desktop Items
+  getDesktopState: () =>
+    call<DesktopState>('get_desktop_state', undefined, () => mockEngine.getDesktopState()),
+
+  addDesktopItem: (
+    targetPath: string,
+    opts?: { label?: string | null; kind?: DesktopItemKind | null; appId?: string | null },
+  ) =>
+    call<DesktopItem>(
+      'add_desktop_item',
+      {
+        label: opts?.label ?? null,
+        targetPath,
+        kind: opts?.kind ?? null,
+        appId: opts?.appId ?? null,
+      },
+      () => mockEngine.addDesktopItem(targetPath, opts),
+    ),
+
+  addDesktopPaths: (paths: string[]) =>
+    call<DesktopState>('add_desktop_paths', { paths }, () => mockEngine.addDesktopPaths(paths)),
+
+  removeDesktopItem: (id: string, targetPath?: string | null) =>
+    call<DesktopState>('remove_desktop_item', { id, targetPath: targetPath ?? null }, () =>
+      mockEngine.removeDesktopItem(id, targetPath),
+    ),
+
+  renameDesktopItem: (id: string, newLabel: string) =>
+    call<DesktopState>('rename_desktop_item', { id, newLabel }, () =>
+      mockEngine.renameDesktopItem(id, newLabel),
+    ),
+
+  reorderDesktopItems: (orderedIds: string[]) =>
+    call<DesktopState>('reorder_desktop_items', { orderedIds }, () =>
+      mockEngine.reorderDesktopItems(orderedIds),
+    ),
+
+  setDesktopSettings: (syncWindowsDesktop: boolean, singleClickOpen: boolean) =>
+    call<DesktopState>('set_desktop_settings', { syncWindowsDesktop, singleClickOpen }, () =>
+      mockEngine.setDesktopSettings(syncWindowsDesktop, singleClickOpen),
+    ),
+
+  openDesktopItem: (item: DesktopItem) =>
+    call<OpenDesktopResult>('open_desktop_item', { item }, () => mockEngine.openDesktopItem(item)),
+
+  getDesktopItemProperties: (
+    path: string,
+    label: string,
+    kind: DesktopItemKind,
+    isSyncedFromWindows: boolean,
+  ) =>
+    call<DesktopItemProperties>(
+      'get_desktop_item_properties',
+      { path, label, kind, isSyncedFromWindows },
+      () => mockEngine.getDesktopItemProperties(path, label, kind, isSyncedFromWindows),
+    ),
+
+  // Multi-Window Integrated File Explorer
+  openFileExplorer: (initialPath?: string | null) =>
+    call<string>('open_file_explorer', { initialPath: initialPath ?? null }, async () => 'sim-files'),
+
+  getFileSidebar: () =>
+    call<FileSidebarData>('get_file_sidebar', undefined, () => mockEngine.getFileSidebar()),
+
+  ejectRemovableDrive: (mountPoint: string) =>
+    call<string>('eject_removable_drive', { mountPoint }, () =>
+      mockEngine.ejectRemovableDrive(mountPoint),
+    ),
+
+  listDirectory: (path: string, showHidden = false) =>
+    call<DirectoryListing>('list_directory', { path, showHidden }, () =>
+      mockEngine.listDirectory(path, showHidden),
+    ),
+
+  createFolder: (parent: string, name: string) =>
+    call<string>('create_folder', { parent, name }, () => mockEngine.createFolder(parent, name)),
+
+  createFile: (parent: string, name: string) =>
+    call<string>('create_file', { parent, name }, () => mockEngine.createFile(parent, name)),
+
+  renamePath: (path: string, newName: string) =>
+    call<string>('rename_path', { path, newName }, () => mockEngine.renamePath(path, newName)),
+
+  checkPasteConflicts: (sources: string[], destDir: string) =>
+    call<string[]>('check_paste_conflicts', { sources, destDir }, () =>
+      mockEngine.checkPasteConflicts(sources, destDir),
+    ),
+
+  pasteFiles: (
+    sources: string[],
+    destDir: string,
+    cut: boolean,
+    conflictPolicy: 'rename' | 'overwrite' | 'skip',
+    onSimProgress?: (p: FileTransferProgress) => void,
+  ) =>
+    call<PasteResult>('paste_files', { sources, destDir, cut, conflictPolicy }, () =>
+      mockEngine.pasteFiles(sources, destDir, cut, conflictPolicy, onSimProgress),
+    ),
+
+  deletePathsToTrash: (paths: string[], permanent = false) =>
+    call<number>('delete_paths_to_trash', { paths, permanent }, () =>
+      mockEngine.deletePathsToTrash(paths, permanent),
+    ),
+
+  emptyRecycleBin: () =>
+    call<void>('empty_recycle_bin', undefined, () => mockEngine.emptyRecycleBin()),
+
+  openPathDefault: (path: string) =>
+    call<void>('open_path_default', { path }, () => mockEngine.openPathDefault(path)),
+
+  openTerminalAt: (path: string) =>
+    call<void>('open_terminal_at', { path }, () => mockEngine.openTerminalAt(path)),
 };

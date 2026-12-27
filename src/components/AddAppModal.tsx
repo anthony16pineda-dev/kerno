@@ -8,7 +8,7 @@ interface AddAppModalProps {
   open: boolean;
   editingApp: AppEntry | null;
   onClose: () => void;
-  onAddApp: (input: AddAppInput) => Promise<void>;
+  onAddApp: (input: AddAppInput, pinToDesktop?: boolean) => Promise<void>;
   onSaveProfile: (appId: string, favorite: boolean, profile: AppProfile) => Promise<void>;
   onDeleteManual?: (appId: string) => Promise<void>;
 }
@@ -33,6 +33,7 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
   const [args, setArgs] = useState('');
   const [category, setCategory] = useState('Aplicaciones');
   const [favorite, setFavorite] = useState(true);
+  const [pinToDesktop, setPinToDesktop] = useState(false);
   const [profile, setProfile] = useState<AppProfile>(DEFAULT_PROFILE);
   const [saving, setSaving] = useState(false);
 
@@ -44,6 +45,7 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
       setArgs(editingApp.args ?? '');
       setCategory(editingApp.category);
       setFavorite(editingApp.favorite);
+      setPinToDesktop(false);
       setProfile({ ...editingApp.profile });
     } else {
       setName('');
@@ -51,6 +53,7 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
       setArgs('');
       setCategory('Aplicaciones');
       setFavorite(true);
+      setPinToDesktop(false);
       setProfile({ ...DEFAULT_PROFILE });
     }
   }, [open, editingApp]);
@@ -87,14 +90,17 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
       if (editingApp) {
         await onSaveProfile(editingApp.id, favorite, profile);
       } else {
-        await onAddApp({
-          name,
-          executable,
-          args: args.trim() || null,
-          category,
-          favorite,
-          profile,
-        });
+        await onAddApp(
+          {
+            name,
+            executable,
+            args: args.trim() || null,
+            category,
+            favorite,
+            profile,
+          },
+          pinToDesktop,
+        );
       }
       onClose();
     } finally {
@@ -264,6 +270,18 @@ export const AddAppModal: React.FC<AddAppModalProps> = ({
               className="h-4 w-4 accent-[var(--os-accent)]"
             />
           </label>
+
+          {!editingApp && (
+            <label className="flex items-center justify-between gap-3 px-3.5 py-2.5 cursor-pointer">
+              <span className="text-[12.5px] font-medium">Fijar también en el escritorio de Kerno</span>
+              <input
+                type="checkbox"
+                checked={pinToDesktop}
+                onChange={(e) => setPinToDesktop(e.target.checked)}
+                className="h-4 w-4 accent-[var(--os-accent)]"
+              />
+            </label>
+          )}
         </div>
 
         <div className="flex items-center justify-between pt-1">

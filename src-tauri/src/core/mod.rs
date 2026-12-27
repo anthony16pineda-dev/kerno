@@ -1,5 +1,9 @@
 pub mod apps;
+pub mod connectivity;
+pub mod desktop;
+pub mod files;
 pub mod fnkeys;
+pub mod icons;
 pub mod power;
 pub mod ram;
 pub mod safety;

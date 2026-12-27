@@ -1,8 +1,9 @@
 use crate::models::{KernoConfig, SnapshotEntry};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// Global emergency atomic flags used by panic/exit hooks to guarantee Windows taskbar/explorer recovery
 pub static EXPLORER_SUSPENDED_GLOBAL: AtomicBool = AtomicBool::new(false);
@@ -16,6 +17,7 @@ pub struct AppState {
     pub active_power_override: Mutex<Option<String>>,
     pub active_power_profile_id: Mutex<String>,
     pub last_ac_state: Mutex<Option<bool>>,
+    pub icon_cache: Arc<Mutex<HashMap<String, String>>>,
     pub data_dir: PathBuf,
 }
 
@@ -23,6 +25,7 @@ impl AppState {
     pub fn new() -> Self {
         let data_dir = Self::resolve_data_dir();
         let _ = fs::create_dir_all(data_dir.join("snapshots"));
+        let _ = fs::create_dir_all(data_dir.join("icon-cache"));
         let config = Self::load_config(&data_dir);
         let initial_profile = config.ac_profile.id.clone();
 
@@ -34,6 +37,7 @@ impl AppState {
             active_power_override: Mutex::new(None),
             active_power_profile_id: Mutex::new(initial_profile),
             last_ac_state: Mutex::new(None),
+            icon_cache: Arc::new(Mutex::new(HashMap::new())),
             data_dir,
         }
     }

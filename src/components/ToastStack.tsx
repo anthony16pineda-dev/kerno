@@ -12,7 +12,7 @@ export const ToastStack: React.FC<ToastStackProps> = ({ toasts, onDismiss }) => 
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed right-3.5 top-11 z-50 flex w-88 max-w-[calc(100vw-2rem)] flex-col gap-2 pointer-events-none">
+    <div className="fixed left-1/2 -translate-x-1/2 bottom-24 z-[90] flex w-96 max-w-[calc(100vw-2rem)] flex-col-reverse gap-2 pointer-events-none">
       {toasts.map((t) => {
         const Icon =
           t.tone === 'success'

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Monitor, MonitorOff, Settings, Trash2, X } from 'lucide-react';
+import { Folder, Monitor, MonitorOff, Settings, Trash2, X } from 'lucide-react';
 import type { AppEntry, RunningWindow, ShellStatus } from '../types/kerno';
 import { AppSquircleIcon } from './AppSquircleIcon';
 
@@ -9,9 +9,11 @@ interface DockProps {
   shellStatus: ShellStatus | null;
   launchpadOpen: boolean;
   settingsOpen: boolean;
+  explorerOpen?: boolean;
   magnificationEnabled: boolean;
   cleaningStorage: boolean;
   onToggleLaunchpad: () => void;
+  onOpenExplorer: () => void;
   onLaunchApp: (app: AppEntry) => void;
   onAppContextMenu: (e: React.MouseEvent, app: AppEntry) => void;
   onFocusWindow: (hwnd: number) => void;
@@ -27,9 +29,11 @@ export const Dock: React.FC<DockProps> = ({
   shellStatus,
   launchpadOpen,
   settingsOpen,
+  explorerOpen = false,
   magnificationEnabled,
   cleaningStorage,
   onToggleLaunchpad,
+  onOpenExplorer,
   onLaunchApp,
   onAppContextMenu,
   onFocusWindow,
@@ -166,6 +170,22 @@ export const Dock: React.FC<DockProps> = ({
             { id: 'dock-btn-launchpad', activeDot: launchpadOpen },
           )}
 
+          {/* Integrated Multi-Window File Explorer Icon */}
+          {renderDockButton(
+            'dock-explorer',
+            'Explorador de Archivos (Ctrl+Shift+E)',
+            <div
+              className="flex h-12 w-12 items-center justify-center rounded-[13px] shadow-[0_8px_18px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.42)]"
+              style={{
+                background: 'linear-gradient(155deg, #60cdff 0%, #0078d4 100%)',
+              }}
+            >
+              <Folder className="h-6 w-6 fill-white/90 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]" />
+            </div>,
+            onOpenExplorer,
+            { id: 'dock-btn-explorer', activeDot: explorerOpen },
+          )}
+
           {/* Pinned Favorite Apps */}
           {visibleFavorites.map((app) =>
             renderDockButton(
@@ -189,11 +209,19 @@ export const Dock: React.FC<DockProps> = ({
           {visibleWindows.length > 0 && (
             <>
               <div className="mx-1 mb-2.5 h-8 w-px bg-[var(--os-divider)]" />
-              {visibleWindows.map((win) =>
-                renderDockButton(
+              {visibleWindows.map((win) => {
+                const matchedIcon =
+                  win.iconDataUrl ??
+                  pinnedApps.find(
+                    (a) =>
+                      win.executable &&
+                      a.executable.toLowerCase() === win.executable.toLowerCase(),
+                  )?.iconDataUrl ??
+                  null;
+                return renderDockButton(
                   `win-${win.hwnd}`,
                   `${win.title} (${win.memoryMb} MB)`,
-                  <AppSquircleIcon name={win.title} size={48} />,
+                  <AppSquircleIcon name={win.title} iconDataUrl={matchedIcon} size={48} />,
                   () => onFocusWindow(win.hwnd),
                   {
                     activeDot: true,
@@ -202,8 +230,8 @@ export const Dock: React.FC<DockProps> = ({
                       setWindowMenu({ x: e.clientX, y: e.clientY, win });
                     },
                   },
-                ),
-              )}
+                );
+              })}
             </>
           )}
 

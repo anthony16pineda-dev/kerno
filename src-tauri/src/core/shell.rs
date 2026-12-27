@@ -548,7 +548,31 @@ pub fn collect_system_metrics() -> SystemMetrics {
 
 /// Enumerate visible user top-level windows to power the Launcher Mode window switcher.
 #[cfg(windows)]
-pub fn list_running_windows() -> Vec<RunningWindow> {
+fn resolve_process_exe_win32(pid: u32) -> Option<String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+            .is_ok();
+        let _ = CloseHandle(h);
+        if ok && len > 0 {
+            Some(String::from_utf16_lossy(&buf[..len as usize]))
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn list_running_windows(icon_ctx: &crate::core::icons::IconCacheCtx) -> Vec<RunningWindow> {
     use std::ffi::OsString;
     use std::os::windows::ffi::OsStringExt;
     use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
@@ -629,19 +653,32 @@ pub fn list_running_windows() -> Vec<RunningWindow> {
             let memory_mb = proc_info
                 .map(|p| p.memory() / (1024 * 1024))
                 .unwrap_or(0);
+            let executable = proc_info
+                .and_then(|p| p.exe())
+                .map(|p| p.to_string_lossy().to_string())
+                .filter(|s| !s.is_empty())
+                .or_else(|| resolve_process_exe_win32(pid));
+            let icon_data_url = crate::core::icons::extract_icon_for_window_ctx(
+                icon_ctx,
+                executable.as_deref(),
+                &process_name,
+                hwnd,
+            );
             RunningWindow {
                 hwnd,
                 pid,
                 title,
                 process_name,
                 memory_mb,
+                executable,
+                icon_data_url,
             }
         })
         .collect()
 }
 
 #[cfg(not(windows))]
-pub fn list_running_windows() -> Vec<RunningWindow> {
+pub fn list_running_windows(_icon_ctx: &crate::core::icons::IconCacheCtx) -> Vec<RunningWindow> {
     Vec::new()
 }
 
@@ -1060,6 +1097,11 @@ pub fn get_system_controls() -> SystemControlsState {
     let (brightness_percent, brightness_supported) = get_brightness_state();
     let battery = crate::core::power::get_battery_info();
     let wifi = get_wifi_info();
+    let bluetooth_enabled = crate::core::connectivity::is_bluetooth_enabled_fast();
+    let active_audio_device = crate::core::connectivity::list_audio_output_devices()
+        .into_iter()
+        .find(|d| d.is_default)
+        .map(|d| d.name);
 
     SystemControlsState {
         volume_percent,
@@ -1068,6 +1110,8 @@ pub fn get_system_controls() -> SystemControlsState {
         brightness_supported,
         battery,
         wifi,
+        bluetooth_enabled,
+        active_audio_device,
     }
 }
 
@@ -1263,9 +1307,10 @@ pub fn update_appearance(
     }
     state.save_config()?;
 
-    if let Some(win) = app.get_webview_window("main") {
+    for (_label, win) in app.webview_windows() {
         apply_window_theme(&win, is_dark);
     }
+    let _ = tauri::Emitter::emit(app, "kerno-appearance-changed", &appearance);
 
     Ok(appearance)
 }
